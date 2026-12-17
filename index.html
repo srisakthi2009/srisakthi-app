@@ -691,6 +691,13 @@
             >
               <span>📥 Export Excel/CSV</span>
             </button>
+            <button
+              type="button"
+              id="sync-local-to-cloud-btn"
+              class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5"
+            >
+              <span>☁️ Sync Local → Cloud</span>
+            </button>
           </div>
         </div>
 
@@ -2333,6 +2340,34 @@
       link.click();
       document.body.removeChild(link);
       showToast("Accounts exported to CSV/Excel!", "success");
+    });
+
+    // Push all locally stored invoices to Firebase Cloud so Desktop/Laptop & Mobile stay 100% synced
+    $("sync-local-to-cloud-btn")?.addEventListener("click", async () => {
+      if (!db || !firebaseUser) {
+        showToast("Cloud is not connected yet. Please check Firebase settings.", "error");
+        return;
+      }
+      const localList = JSON.parse(localStorage.getItem("srisakthi_invoices_v1") || "[]");
+      if (!localList.length) {
+        showToast("No local invoices found on this device to sync.", "info");
+        return;
+      }
+      try {
+        setLoading(true, `Syncing ${localList.length} invoices to Cloud...`);
+        for (const inv of localList) {
+          if (inv && inv.invoiceNo) {
+            const docRef = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${inv.invoiceNo}`);
+            await setDoc(docRef, inv, { merge: true });
+          }
+        }
+        setLoading(false);
+        showToast(`✅ Synced ${localList.length} invoices to Cloud! Refresh your Laptop/Desktop.`, "success");
+      } catch (err) {
+        console.error("Manual cloud sync error:", err);
+        setLoading(false);
+        showToast(`Sync failed: ${err.message}`, "error");
+      }
     });
 
     function renderPinSettings() {

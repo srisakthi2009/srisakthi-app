@@ -952,7 +952,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     const TECHNICIANS = [
       "A Vinoth",
@@ -1043,6 +1043,18 @@
       return val.toLocaleString("en-IN");
     }
 
+    // Safe Merge Helper: Combines Local & Cloud invoices so Admin never resets to 0
+    function mergeInvoicesList(localList, cloudList) {
+      const map = new Map();
+      (localList || []).forEach(inv => {
+        if (inv && inv.invoiceNo) map.set(String(inv.invoiceNo), inv);
+      });
+      (cloudList || []).forEach(inv => {
+        if (inv && inv.invoiceNo) map.set(String(inv.invoiceNo), inv);
+      });
+      return Array.from(map.values()).sort((a, b) => parseInt(b.invoiceNo || "0", 10) - parseInt(a.invoiceNo || "0", 10));
+    }
+
     function computeNextInvoiceNo() {
       if (!allInvoices.length) return "0001";
       let maxNum = 0;
@@ -1063,6 +1075,17 @@
     }
 
     async function initFirebase() {
+      // Load local backup immediately so totals & bill numbers are never blank/0
+      try {
+        const savedInv = localStorage.getItem("srisakthi_invoices_v1");
+        if (savedInv) {
+          allInvoices = mergeInvoicesList(JSON.parse(savedInv), []);
+          updateInvoiceNumberFields();
+        }
+      } catch (e) {
+        console.error("Local invoices load error:", e);
+      }
+
       try {
         // Check if opened via 1-Click Tech Setup Link (?setup=... or #setup=...)
         const urlParams = new URLSearchParams(window.location.search);
@@ -1120,15 +1143,8 @@
 
         if (!firebaseConfig) {
           if ($("cloud-status-badge")) $("cloud-status-badge").textContent = "Local Device Mode";
-          const savedInv = localStorage.getItem("srisakthi_invoices_v1");
           const savedPins = localStorage.getItem("srisakthi_pins_v1");
           const savedPhones = localStorage.getItem("srisakthi_phones_v1");
-          if (savedInv) {
-            allInvoices = JSON.parse(savedInv);
-          } else {
-            allInvoices = [];
-            localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
-          }
           if (savedPins) userPins = { ...DEFAULT_PINS, ...JSON.parse(savedPins) };
           if (savedPhones) techPhones = JSON.parse(savedPhones);
           updateInvoiceNumberFields();
@@ -1141,7 +1157,6 @@
         auth = getAuth(app);
         db = getFirestore(app);
 
-        // Immediately connect to cloud data & set badge
         if ($("cloud-status-badge")) {
           $("cloud-status-badge").textContent = "🟢 Live Cloud Connected";
           $("cloud-status-badge").className = "px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-400 text-slate-950";
@@ -1166,7 +1181,7 @@
         console.error("Firebase init error:", err);
         setLoading(false);
         $("login-screen").classList.remove("hidden");
-        showToast("Cloud connection issue. Please refresh.", "error");
+        showToast("Cloud connection issue. Running with Local Backup.", "info");
       }
     }
 
@@ -1175,7 +1190,6 @@
 
       const pinsDocRef = doc(db, "artifacts", appId, "public", "data", "settings", "userPins");
 
-      // Immediately fetch settings & WhatsApp Token on load so mobile gets it before clicking any button
       getDoc(pinsDocRef).then((docSnap) => {
         if (docSnap.exists()) {
           const data = docSnap.data();
@@ -1197,8 +1211,10 @@
       onSnapshot(
         invoicesRef,
         async (snapshot) => {
-          allInvoices = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-          allInvoices.sort((a, b) => parseInt(b.invoiceNo || "0", 10) - parseInt(a.invoiceNo || "0", 10));
+          const cloudList = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+          const localList = JSON.parse(localStorage.getItem("srisakthi_invoices_v1") || "[]");
+          allInvoices = mergeInvoicesList(localList, cloudList);
+          localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
 
           updateInvoiceNumberFields();
           if (currentUserRole) {
@@ -1211,6 +1227,10 @@
         },
         (error) => {
           console.error("Invoices listener error:", error);
+          const localList = JSON.parse(localStorage.getItem("srisakthi_invoices_v1") || "[]");
+          allInvoices = mergeInvoicesList(allInvoices, localList);
+          updateInvoiceNumberFields();
+          if (currentUserRole) refreshActiveViews();
           setLoading(false);
           $("login-screen").classList.remove("hidden");
         }
@@ -1442,12 +1462,15 @@
 
       try {
         setLoading(true, "Saving Invoice...");
+        // Always save to local list & localStorage immediately so totals & bill no advance instantly
+        allInvoices = mergeInvoicesList(allInvoices, [invoiceData]);
+        localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
+        updateInvoiceNumberFields();
+        refreshActiveViews();
+
         if (db && firebaseUser) {
           const docRef = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${invoiceNo}`);
           await setDoc(docRef, invoiceData);
-        } else {
-          allInvoices.unshift(invoiceData);
-          localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
         }
 
         $("field-cust-name").value = "";
@@ -1465,7 +1488,8 @@
       } catch (err) {
         console.error("Save invoice error:", err);
         setLoading(false);
-        showToast("Error saving invoice. Please try again.", "error");
+        showToast(`Invoice #${invoiceNo} saved locally!`, "info");
+        openInvoicePreview(invoiceData);
       }
     });
 
@@ -1641,7 +1665,6 @@
       if (!currentPreviewInvoice) return;
       const inv = currentPreviewInvoice;
 
-      // Double-check Firebase Cloud if local token is empty on mobile
       if ((!waApiConfig.accessToken || !waApiConfig.phoneNumberId) && db) {
         try {
           setLoading(true, "Fetching Office WhatsApp API from Cloud...");
@@ -2146,6 +2169,14 @@
           const invNo = btn.dataset.deleteId;
           allInvoices = allInvoices.filter(i => i.invoiceNo !== invNo);
           localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
+          if (db && firebaseUser) {
+            try {
+              const ref = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${invNo}`);
+              await deleteDoc(ref);
+            } catch (e) {
+              console.error("Cloud delete error:", e);
+            }
+          }
           updateInvoiceNumberFields();
           renderAdminDashboard();
           showToast(`Deleted Invoice #${invNo}`, "info");
@@ -2157,24 +2188,23 @@
           const inv = allInvoices.find(i => i.invoiceNo === btn.dataset.toggleId);
           if (!inv) return;
           const nextStatus = inv.paymentStatus === "Paid" ? "Pending" : "Paid";
-          if (!db) {
-            inv.paymentStatus = nextStatus;
-            if (nextStatus === "Pending") inv.officeReceived = false;
-            localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
-            renderAdminDashboard();
-            showToast(`Invoice #${inv.invoiceNo} marked as Customer ${nextStatus}`, "success");
-            return;
+          inv.paymentStatus = nextStatus;
+          if (nextStatus === "Pending") inv.officeReceived = false;
+          localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
+          renderAdminDashboard();
+
+          if (db && firebaseUser) {
+            try {
+              const ref = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${inv.invoiceNo}`);
+              await updateDoc(ref, {
+                paymentStatus: nextStatus,
+                officeReceived: nextStatus === "Pending" ? false : (inv.officeReceived || false)
+              });
+            } catch (err) {
+              console.error(err);
+            }
           }
-          try {
-            const ref = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${inv.invoiceNo}`);
-            await updateDoc(ref, {
-              paymentStatus: nextStatus,
-              officeReceived: nextStatus === "Pending" ? false : (inv.officeReceived || false)
-            });
-            showToast(`Invoice #${inv.invoiceNo} marked as Customer ${nextStatus}`, "success");
-          } catch (err) {
-            showToast("Failed to update status", "error");
-          }
+          showToast(`Invoice #${inv.invoiceNo} marked as Customer ${nextStatus}`, "success");
         });
       });
 
@@ -2184,29 +2214,28 @@
           if (!inv) return;
           const nextOfficeReceived = !inv.officeReceived;
           const timeNow = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-          if (!db) {
-            inv.officeReceived = nextOfficeReceived;
-            inv.officeReceivedAt = nextOfficeReceived ? timeNow : "";
-            localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
-            renderAdminDashboard();
-            showToast(`Updated office handover for #${inv.invoiceNo}`, "success");
-            return;
+          inv.officeReceived = nextOfficeReceived;
+          inv.officeReceivedAt = nextOfficeReceived ? timeNow : "";
+          localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
+          renderAdminDashboard();
+
+          if (db && firebaseUser) {
+            try {
+              const ref = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${inv.invoiceNo}`);
+              await updateDoc(ref, {
+                officeReceived: nextOfficeReceived,
+                officeReceivedAt: nextOfficeReceived ? timeNow : ""
+              });
+            } catch (err) {
+              console.error(err);
+            }
           }
-          try {
-            const ref = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${inv.invoiceNo}`);
-            await updateDoc(ref, {
-              officeReceived: nextOfficeReceived,
-              officeReceivedAt: nextOfficeReceived ? timeNow : ""
-            });
-            showToast(
-              nextOfficeReceived
-                ? `₹${formatINR(inv.grandTotal)} marked RECEIVED AT OFFICE from ${inv.attendedBy}`
-                : `Invoice #${inv.invoiceNo} marked Pending from ${inv.attendedBy}`,
-              "success"
-            );
-          } catch (err) {
-            showToast("Failed to update office handover status", "error");
-          }
+          showToast(
+            nextOfficeReceived
+              ? `₹${formatINR(inv.grandTotal)} marked RECEIVED AT OFFICE from ${inv.attendedBy}`
+              : `Invoice #${inv.invoiceNo} marked Pending from ${inv.attendedBy}`,
+            "success"
+          );
         });
       });
 
@@ -2425,7 +2454,6 @@
       try {
         const jsonMatch = raw.match(/\{[\s\S]*\}/);
         if (!jsonMatch) throw new Error("Invalid format");
-        // Safely parse JS object literal (supports unquoted keys & https:// URLs without breaking colons)
         const parsed = Function('"use strict";return (' + jsonMatch[0] + ')')();
         if (!parsed || !parsed.apiKey || !parsed.projectId) {
           throw new Error("Missing apiKey or projectId");
@@ -2494,7 +2522,8 @@
         phones: techPhones
       };
       const encoded = btoa(encodeURIComponent(JSON.stringify(bundle)));
-      const setupUrl = `https://srisakthi-electronics.netlify.app/#setup=${encoded}`;
+      const baseUrl = window.location.origin + window.location.pathname;
+      const setupUrl = `${baseUrl}#setup=${encoded}`;
 
       const tempInput = document.createElement("textarea");
       tempInput.value = setupUrl;

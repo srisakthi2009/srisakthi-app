@@ -691,13 +691,6 @@
             >
               <span>📥 Export Excel/CSV</span>
             </button>
-            <button
-              type="button"
-              id="sync-local-to-cloud-btn"
-              class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5"
-            >
-              <span>☁️ Sync Local → Cloud</span>
-            </button>
           </div>
         </div>
 
@@ -1186,6 +1179,11 @@
         });
       } catch (err) {
         console.error("Firebase init error:", err);
+        if ($("cloud-status-badge")) {
+          $("cloud-status-badge").textContent = "🔴 Cloud Failed (" + (err.code || "error") + ")";
+          $("cloud-status-badge").className = "px-3 py-1 rounded-full text-xs font-extrabold bg-rose-500 text-white";
+        }
+        db = null;
         setLoading(false);
         $("login-screen").classList.remove("hidden");
         showToast("Cloud connection issue. Running with Local Backup.", "info");
@@ -1221,6 +1219,29 @@
           const cloudList = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
           const localList = JSON.parse(localStorage.getItem("srisakthi_invoices_v1") || "[]");
           allInvoices = mergeInvoicesList(localList, cloudList);
+
+          // Recovery sync: upload invoices that exist only on this device to the cloud
+          try {
+            const cloudNos = new Set(cloudList.map(c => String(c.invoiceNo)));
+            const missing = localList.filter(l => l && l.invoiceNo && !cloudNos.has(String(l.invoiceNo)));
+            if (missing.length && !window.__syncingLocal) {
+              window.__syncingLocal = true;
+              let ok = 0;
+              for (const inv of missing) {
+                try {
+                  const { id, ...clean } = inv;
+                  await setDoc(doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${inv.invoiceNo}`), clean);
+                  ok++;
+                } catch (e) {
+                  console.error("Upload local invoice failed:", e);
+                  showToast(`Cloud upload failed: ${e.code || e.message}. Check Firestore Rules.`, "error");
+                  break;
+                }
+              }
+              window.__syncingLocal = false;
+              if (ok) showToast(`☁️ ${ok} old bills uploaded to cloud from this device`, "success");
+            }
+          } catch (e) { window.__syncingLocal = false; }
           localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
 
           updateInvoiceNumberFields();
@@ -1234,6 +1255,7 @@
         },
         (error) => {
           console.error("Invoices listener error:", error);
+          showToast(`Cloud READ blocked: ${error.code || error.message}. Fix Firestore Rules.`, "error");
           const localList = JSON.parse(localStorage.getItem("srisakthi_invoices_v1") || "[]");
           allInvoices = mergeInvoicesList(allInvoices, localList);
           updateInvoiceNumberFields();
@@ -1495,7 +1517,7 @@
       } catch (err) {
         console.error("Save invoice error:", err);
         setLoading(false);
-        showToast(`Invoice #${invoiceNo} saved locally!`, "info");
+        showToast(`⚠️ Invoice #${invoiceNo} saved ONLY on this phone — cloud error: ${err.code || err.message}`, "error");
         openInvoicePreview(invoiceData);
       }
     });
@@ -2340,34 +2362,6 @@
       link.click();
       document.body.removeChild(link);
       showToast("Accounts exported to CSV/Excel!", "success");
-    });
-
-    // Push all locally stored invoices to Firebase Cloud so Desktop/Laptop & Mobile stay 100% synced
-    $("sync-local-to-cloud-btn")?.addEventListener("click", async () => {
-      if (!db || !firebaseUser) {
-        showToast("Cloud is not connected yet. Please check Firebase settings.", "error");
-        return;
-      }
-      const localList = JSON.parse(localStorage.getItem("srisakthi_invoices_v1") || "[]");
-      if (!localList.length) {
-        showToast("No local invoices found on this device to sync.", "info");
-        return;
-      }
-      try {
-        setLoading(true, `Syncing ${localList.length} invoices to Cloud...`);
-        for (const inv of localList) {
-          if (inv && inv.invoiceNo) {
-            const docRef = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${inv.invoiceNo}`);
-            await setDoc(docRef, inv, { merge: true });
-          }
-        }
-        setLoading(false);
-        showToast(`✅ Synced ${localList.length} invoices to Cloud! Refresh your Laptop/Desktop.`, "success");
-      } catch (err) {
-        console.error("Manual cloud sync error:", err);
-        setLoading(false);
-        showToast(`Sync failed: ${err.message}`, "error");
-      }
     });
 
     function renderPinSettings() {

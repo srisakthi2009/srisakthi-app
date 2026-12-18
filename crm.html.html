@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SRI SAKTHI ELECTRONICS — CRM Call Management</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Font: Inter -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+    .tab-active {
+      background-color: #fbbf24 !important;
+      color: #0f172a !important;
+    }
+    .table-scroll::-webkit-scrollbar {
+      height: 6px;
+    }
+    .table-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Top Header -->
+  <header class="bg-[#0F1E4A] text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 bg-white rounded-xl p-1.5 shrink-0 flex items-center justify-center">
+          <svg viewBox="0 0 100 100" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
+            <path d="M26 12 H76 V25 H39 V43 H62 V56 H26 Z" fill="#C8232C"/>
+            <path d="M62 56 H76 V88 H28 V75 H62 Z" fill="#C8232C"/>
+            <path d="M13 28 H26 V73 H59 V86 H13 Z" fill="#E6A817"/>
+            <path d="M41 26 H87 V71 H74 V39 H41 Z" fill="#E6A817"/>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-sm sm:text-base font-extrabold tracking-wide truncate">SRI SAKTHI ELECTRONICS — CRM CALL MANAGEMENT</h1>
+          <div class="flex items-center gap-2 text-[11px] text-amber-300">
+            <span id="cloud-badge" class="font-semibold">🟡 Connecting Cloud...</span>
+            <span class="text-white/40">|</span>
+            <span id="calls-count-badge" class="font-semibold text-emerald-300">Total Calls: 0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <div class="flex flex-wrap items-center gap-1.5 bg-slate-900/50 p-1 rounded-xl border border-white/10">
+        <button type="button" data-tab="register" class="nav-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition tab-active">
+          1. Call Entry
+        </button>
+        <button type="button" data-tab="board" class="nav-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold text-white transition hover:bg-white/10">
+          2. Active Calls
+        </button>
+        <button type="button" data-tab="payouts" class="nav-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold text-white transition hover:bg-white/10">
+          3. Daily Tech Payout
+        </button>
+        <button type="button" data-tab="settlement" class="nav-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold text-white transition hover:bg-white/10">
+          4. Company Payout / OOW
+        </button>
+        <button type="button" data-tab="techs" class="nav-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold text-white transition hover:bg-white/10">
+          ⚙️ Tech List
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 space-y-6">
+
+    <!-- ==================== 1. CALL REGISTRATION ==================== -->
+    <section id="view-register" class="max-w-4xl mx-auto">
+      <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="bg-gradient-to-r from-[#0F1E4A] to-[#1e3a8a] px-6 py-4 text-white flex items-center justify-between">
+          <div>
+            <h2 class="text-lg font-extrabold">1. New Call Registration</h2>
+            <p class="text-xs text-blue-200">Register customer complaints with custom Thanjavur area & Haier/Candy dropdowns</p>
+          </div>
+          <span class="px-3 py-1 rounded-full bg-white/15 text-amber-300 text-xs font-bold" id="reg-date-badge">Today</span>
+        </div>
+
+        <form id="call-register-form" class="p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Date (Auto Today)</label>
+            <input type="date" id="c-date" required readonly class="w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-sm font-bold text-slate-700 cursor-not-allowed" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Work Order Number</label>
+            <input type="text" id="c-wo-no" placeholder="Enter WO # or leave blank (NIL)" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold focus:border-[#0F1E4A] focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Customer Name *</label>
+            <input type="text" id="c-cust-name" required placeholder="Full name" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold focus:border-[#0F1E4A] focus:outline-none" />
+          </div>
+
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-bold text-slate-600 mb-1">Address *</label>
+            <input type="text" id="c-address" required placeholder="Door No, Street, Landmark" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium focus:border-[#0F1E4A] focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Location / Area *</label>
+            <select id="c-location" required class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold focus:border-[#0F1E4A] focus:outline-none"></select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Mobile Number 1 (10 Digits) *</label>
+            <input type="text" id="c-mob1" inputmode="numeric" maxlength="10" required placeholder="10-digit number" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold tracking-wider focus:border-[#0F1E4A] focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Mobile Number 2 (Optional)</label>
+            <input type="text" id="c-mob2" inputmode="numeric" maxlength="10" placeholder="Alternate 10-digit number" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold tracking-wider focus:border-[#0F1E4A] focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Brand *</label>
+            <select id="c-brand" required class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold focus:border-[#0F1E4A] focus:outline-none"></select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Product *</label>
+            <select id="c-product" required class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold focus:border-[#0F1E4A] focus:outline-none"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Warranty Details *</label>
+            <select id="c-warranty" required class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold focus:border-[#0F1E4A] focus:outline-none"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">System Service Type *</label>
+            <select id="c-service-type" required class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold focus:border-[#0F1E4A] focus:outline-none"></select>
+          </div>
+
+          <div class="sm:col-span-2 lg:col-span-2">
+            <label class="block text-xs font-bold text-slate-600 mb-1">CCO Remarks (Appointment / Customer Notes)</label>
+            <input type="text" id="c-cco-remarks" placeholder="Customer preferred time, issue details..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium focus:border-[#0F1E4A] focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Assign Technician (Optional)</label>
+            <select id="c-assign-tech" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold focus:border-[#0F1E4A] focus:outline-none">
+              <option value="">-- Unassigned --</option>
+            </select>
+          </div>
+
+          <div class="sm:col-span-2 lg:col-span-3 pt-2">
+            <button type="submit" class="w-full py-3.5 rounded-2xl bg-[#0F1E4A] hover:bg-[#1e3a8a] text-white font-extrabold text-sm tracking-wide shadow-md transition">
+              + REGISTER SERVICE CALL
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- ==================== 2. ACTIVE CALLS BOARD ==================== -->
+    <section id="view-board" class="hidden space-y-4">
+      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-extrabold text-[#0F1E4A]">Active Calls & Field Updates</h2>
+          <p class="text-xs text-slate-500">Assign technician, update status, mark Indoor transfer, or record Spare Pending / Consumed</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input type="text" id="board-search" placeholder="Search WO, Name, Mobile, Area..." class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium w-56" />
+          <select id="board-status-filter" class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-bold">
+            <option value="ALL">All Status</option>
+            <option value="Pending">Pending</option>
+            <option value="Spare Pending">Spare Pending</option>
+            <option value="Completed">Completed</option>
+            <option value="Closed">Closed</option>
+          </select>
+          <button type="button" id="export-calls-csv" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
+            📥 Export CSV
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="overflow-x-auto table-scroll">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-[#0F1E4A] text-white uppercase text-[10px] tracking-wider">
+                <th class="py-3 px-3">Date / WO #</th>
+                <th class="py-3 px-3">Customer & Area</th>
+                <th class="py-3 px-3">Product & Warranty</th>
+                <th class="py-3 px-3">Technician</th>
+                <th class="py-3 px-3">Location</th>
+                <th class="py-3 px-3">Status & Feedback</th>
+                <th class="py-3 px-3 text-center">Action</th>
+              </tr>
+            </thead>
+            <tbody id="board-tbody" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. DAILY TECH PAYOUT APPROVAL & WHATSAPP ==================== -->
+    <section id="view-payouts" class="hidden space-y-5">
+      <div class="bg-white p-4 sm:p-5 rounded-3xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-extrabold text-[#0F1E4A]">3. Daily Technician Call Approval & Payout</h2>
+          <p class="text-xs text-slate-500">Approve Completed / Part Pending payouts (Labor + Travel + Gas + Other) & send WhatsApp summary</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input type="date" id="payout-date-filter" class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-bold" />
+          <select id="payout-tech-filter" class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-bold bg-white">
+            <option value="ALL">All Technicians</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Tech Summary Cards -->
+      <div id="payout-summary-bar" class="flex flex-wrap gap-2"></div>
+
+      <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="overflow-x-auto table-scroll">
+          <table class="w-full text-left border-collapse text-xs min-w-[1000px]">
+            <thead>
+              <tr class="bg-[#0F1E4A] text-white uppercase text-[10px]">
+                <th class="py-2.5 px-3">WO # / Customer</th>
+                <th class="py-2.5 px-3">Tech</th>
+                <th class="py-2.5 px-2">Result</th>
+                <th class="py-2.5 px-2 text-right">Labor ₹</th>
+                <th class="py-2.5 px-2 text-right">Travel ₹</th>
+                <th class="py-2.5 px-2 text-right">Gas ₹</th>
+                <th class="py-2.5 px-2 text-right">Other ₹</th>
+                <th class="py-2.5 px-3 text-right">Total ₹</th>
+                <th class="py-2.5 px-2 text-center">Approve</th>
+              </tr>
+            </thead>
+            <tbody id="payouts-tbody" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. COMPANY PAYOUT (IW) & OOW SETTLEMENT ==================== -->
+    <section id="view-settlement" class="hidden space-y-5">
+      <div class="bg-white p-4 sm:p-5 rounded-3xl shadow-sm border border-slate-200">
+        <h2 class="text-lg font-extrabold text-[#0F1E4A]">4. Company Payout (IW) & Out-of-Warranty Settlement</h2>
+        <p class="text-xs text-slate-500">Click "Edit Settlement" on any call inside Active Calls or here to enter IW Payout / OOW Charges breakdown</p>
+      </div>
+      <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="overflow-x-auto table-scroll">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-[#0F1E4A] text-white uppercase text-[10px]">
+                <th class="py-2.5 px-3">WO # / Date</th>
+                <th class="py-2.5 px-3">Customer / Product</th>
+                <th class="py-2.5 px-3">Warranty</th>
+                <th class="py-2.5 px-3 text-right">Spares Value ₹</th>
+                <th class="py-2.5 px-3 text-right">IW Payout ₹</th>
+                <th class="py-2.5 px-3 text-right">OOW Total ₹</th>
+                <th class="py-2.5 px-3 text-center">Status</th>
+                <th class="py-2.5 px-3 text-center">Edit</th>
+              </tr>
+            </thead>
+            <tbody id="settlement-tbody" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 5. MANAGE TECHNICIANS (LIVE ADD/REMOVE) ==================== -->
+    <section id="view-techs" class="hidden max-w-3xl mx-auto space-y-5">
+      <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="bg-[#0F1E4A] px-6 py-4 text-white">
+          <h2 class="text-lg font-extrabold">⚙️ Manage Technicians (Manpower)</h2>
+          <p class="text-xs text-amber-300">Add new technicians or remove old ones directly — no code edit needed!</p>
+        </div>
+        <div class="p-5 sm:p-6 space-y-5">
+          <form id="add-tech-form" class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+            <input type="text" id="new-tech-name" required placeholder="Technician Name *" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold focus:border-[#0F1E4A] focus:outline-none" />
+            <input type="text" id="new-tech-phone" maxlength="10" inputmode="numeric" placeholder="WhatsApp Number (10 digits)" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold focus:border-[#0F1E4A] focus:outline-none" />
+            <button type="submit" class="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold px-4 py-2 shadow-xs transition">
+              + Add Technician
+            </button>
+          </form>
+
+          <div class="overflow-x-auto border border-slate-200 rounded-2xl">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-100 text-slate-600 uppercase text-[10px]">
+                  <th class="py-2.5 px-4">Technician Name</th>
+                  <th class="py-2.5 px-4">WhatsApp Mobile</th>
+                  <th class="py-2.5 px-4 text-center">Action</th>
+                </tr>
+              </thead>
+              <tbody id="techs-manage-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== CALL EDIT / UPDATE MODAL ==================== -->
+  <div id="edit-modal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-3">
+    <div class="bg-white rounded-3xl shadow-xl border border-slate-200 max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="bg-[#0F1E4A] px-6 py-4 text-white flex items-center justify-between shrink-0">
+        <div>
+          <h3 id="modal-title" class="text-base font-extrabold">Update Call Details</h3>
+          <p id="modal-subtitle" class="text-xs text-amber-300"></p>
+        </div>
+        <button type="button" id="close-modal-btn" class="px-3 py-1 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold">✕ Close</button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-5 text-xs">
+        <input type="hidden" id="m-call-id" />
+
+        <!-- Section A: Assign & Feedback -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+          <div>
+            <label class="block font-bold text-slate-600 mb-1">Work Order #</label>
+            <input type="text" id="m-wo" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-bold bg-white" />
+          </div>
+          <div>
+            <label class="block font-bold text-slate-600 mb-1">Assigned Tech</label>
+            <select id="m-tech" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-bold bg-white"></select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-600 mb-1">Engineer Feedback</label>
+            <select id="m-feedback" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-bold bg-white">
+              <option value="OK / Completed">OK / Completed</option>
+              <option value="Spare Pending">Spare Pending</option>
+              <option value="Set Call Back">Set Call Back</option>
+              <option value="Customer Call Later">Customer Call Later</option>
+              <option value="Customer Not Responding">Customer Not Responding</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-600 mb-1">Overall Status</label>
+            <select id="m-status" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-bold bg-white">
+              <option value="Pending">Pending</option>
+              <option value="Completed">Completed</option>
+              <option value="Closed">Closed</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block font-bold text-slate-600 mb-1">Engineer Remarks</label>
+            <input type="text" id="m-eng-remarks" placeholder="Site observation..." class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white" />
+          </div>
+          <div>
+            <label class="block font-bold text-slate-600 mb-1">Service Location</label>
+            <select id="m-service-loc" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-bold bg-white">
+              <option value="On-Site">On-Site</option>
+              <option value="Indoor">Indoor (Workshop)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-600 mb-1">Advance Collected (₹)</label>
+            <input type="number" id="m-advance" value="0" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-bold bg-white" />
+          </div>
+        </div>
+
+        <!-- Section B: Spare Pending & Consumed Spares -->
+        <div class="bg-amber-50/60 p-4 rounded-2xl border border-amber-200 space-y-3">
+          <div class="flex items-center justify-between">
+            <h4 class="font-extrabold text-amber-950">Spare Pending / Consumed Spare Parts</h4>
+            <button type="button" id="m-add-spare-btn" class="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold">+ Add Spare</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+            <input type="text" id="m-model" placeholder="Model Number" class="rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white" />
+            <input type="text" id="m-serial" placeholder="Serial Number" class="rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white" />
+            <input type="date" id="m-dop" title="Date of Purchase" class="rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white" />
+            <input type="text" id="m-order-no" placeholder="Part Order #" class="rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white" />
+            <select id="m-part-status" class="rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white font-semibold">
+              <option value="Requested">Requested</option>
+              <option value="Ordered">Ordered</option>
+              <option value="In Transit">In Transit</option>
+              <option value="Received">Received</option>
+              <option value="Fitted">Fitted</option>
+            </select>
+          </div>
+          <div id="m-spares-list" class="space-y-2"></div>
+        </div>
+
+        <!-- Section C: IW Payout vs OOW Charges -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-blue-50/70 p-4 rounded-2xl border border-blue-200 space-y-2">
+            <h4 class="font-extrabold text-blue-950">5A. In-Warranty (IW) Company Payout (₹)</h4>
+            <div class="grid grid-cols-2 gap-2">
+              <input type="number" id="m-iw-labor" placeholder="Labor ₹" class="rounded-lg border border-blue-300 px-2 py-1.5 bg-white" />
+              <input type="number" id="m-iw-travel" placeholder="Travel ₹" class="rounded-lg border border-blue-300 px-2 py-1.5 bg-white" />
+              <input type="number" id="m-iw-parts" placeholder="Parts ₹" class="rounded-lg border border-blue-300 px-2 py-1.5 bg-white" />
+              <input type="number" id="m-iw-gas" placeholder="Gas Charging ₹" class="rounded-lg border border-blue-300 px-2 py-1.5 bg-white" />
+              <input type="number" id="m-iw-other" placeholder="Other Service ₹" class="rounded-lg border border-blue-300 px-2 py-1.5 bg-white" />
+              <div class="flex items-center justify-end font-extrabold text-blue-950" id="m-iw-total-lbl">Total: ₹0</div>
+            </div>
+          </div>
+
+          <div class="bg-rose-50/70 p-4 rounded-2xl border border-rose-200 space-y-2">
+            <h4 class="font-extrabold text-rose-950">5B. Out-of-Warranty (OOW) Settlement (₹)</h4>
+            <div class="grid grid-cols-2 gap-2">
+              <input type="number" id="m-oow-amc" placeholder="AMC Income ₹" class="rounded-lg border border-rose-300 px-2 py-1.5 bg-white" />
+              <input type="number" id="m-oow-labor" placeholder="Labor ₹" class="rounded-lg border border-rose-300 px-2 py-1.5 bg-white" />
+              <input type="number" id="m-oow-part" placeholder="Part Price ₹" class="rounded-lg border border-rose-300 px-2 py-1.5 bg-white" />
+              <input type="number" id="m-oow-gas" placeholder="Gas Fee ₹" class="rounded-lg border border-rose-300 px-2 py-1.5 bg-white" />
+              <input type="number" id="m-oow-other-svc" placeholder="Other Service ₹" class="rounded-lg border border-rose-300 px-2 py-1.5 bg-white" />
+              <input type="number" id="m-oow-other-part" placeholder="Other Parts ₹" class="rounded-lg border border-rose-300 px-2 py-1.5 bg-white" />
+              <input type="number" id="m-oow-discount" placeholder="Discount (-₹)" class="rounded-lg border border-rose-300 px-2 py-1.5 bg-white" />
+              <div class="flex items-center justify-end font-extrabold text-rose-950" id="m-oow-total-lbl">Total: ₹0</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-6 py-3.5 bg-slate-100 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+        <button type="button" id="m-save-btn" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">
+          💾 Save Changes
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== FIREBASE & APP LOGIC ==================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyAgjd5Jn15E771zWGARE8wC5kgQRoebnnk",
+      authDomain: "srisakthi-crm.firebaseapp.com",
+      projectId: "srisakthi-crm",
+      storageBucket: "srisakthi-crm.firebasestorage.app",
+      messagingSenderId: "571970453370",
+      appId: "1:571970453370:web:f0dd0a1a875563fd3960c3",
+      measurementId: "G-8E8MHRH039"
+    };
+
+    const LOCATIONS = [
+      "Thanjavur","Ammanpettai","Marungulam","Poondi","Sengipatti","Karanthai",
+      "Thiruvaiyar","Kurungulam","Saliyamangalam","Pudukudi","Manangorai",
+      "Mela Thirupanthuruthi","Neivasal","Ammapettai","Vallam","Nedar",
+      "Kalimedu","Ullur","Mariamman Kovil","Ayyampettai","Sakkarasamandam",
+      "Pasupathikovil","Budalur","Annappan Pettai","TK Palli","Tittai",
+      "Kallaperambur","Kandiyur","Naducauvery","Thirupanthuruthi","Chellampatti",
+      "Sennampatti","Melattur","Kulamangalam","Thennamanadu","Chennampatti"
+    ];
+
+    const BRANDS = ["Haier", "Candy", "Other's"];
+
+    const PRODUCTS = [
+      "Commercial AC","Drum Washing Machine","Freezer","Home Air Conditioner",
+      "Intelligent Robot","Micro-wave Oven","Refrigerator","Small Appliances",
+      "Washing Machine","Water Heater","Other's","TV","Chimney"
+    ];
+
+    const WARRANTIES = [
+      "Complete AMC","Labour AMC","In Warranty","Out Of warranty","Stock Set","Free of Cost"
+    ];
+
+    const SERVICE_TYPES = [
+      "Customer Service","Installation","Demo","Sales","Product Maintanace"
+    ];
+
+    const TECHNICIANS = [
+      { name: "A Vinoth", phone: "8682082988" },
+      { name: "Shanmugam Deepak", phone: "9443883322" },
+      { name: "Prabaharan Dhanapal", phone: "8667276944" },
+      { name: "Arun Muruganandham", phone: "8825536899" },
+      { name: "Balamurugan Pachaivelan", phone: "" },
+      { name: "Mariyaprakasam Ebienesr", phone: "" },
+      { name: "NANDHA KUMAR", phone: "" },
+      { name: "Balakrishna", phone: "" },
+      { name: "GS", phone: "" }
+    ];
+
+    const appId = "sri-sakthi-electronics-crm";
+    let db = null;
+    let crmDocRef = null;
+    let calls = [];
+    let technicians = [...TECHNICIANS];
+    let modalSpares = [];
+
+    const $ = (id) => document.getElementById(id);
+
+    function showToast(msg, type = "info") {
+      const colors = { success: "bg-emerald-600 text-white", error: "bg-rose-600 text-white", info: "bg-[#0F1E4A] text-white" };
+      const el = document.createElement("div");
+      el.className = `pointer-events-auto px-4 py-3 rounded-2xl shadow-lg text-xs font-bold ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      $("toast-container").appendChild(el);
+      setTimeout(() => el.remove(), 3500);
+    }
+
+    function todayISO() {
+      return new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split("T")[0];
+    }
+
+    function formatINR(num) {
+      return (Number(num) || 0).toLocaleString("en-IN");
+    }
+
+    function populateDropdowns() {
+      LOCATIONS.forEach(x => $("c-location").add(new Option(x, x)));
+      BRANDS.forEach(x => $("c-brand").add(new Option(x, x)));
+      PRODUCTS.forEach(x => $("c-product").add(new Option(x, x)));
+      WARRANTIES.forEach(x => $("c-warranty").add(new Option(x, x)));
+      SERVICE_TYPES.forEach(x => $("c-service-type").add(new Option(x, x)));
+      refreshTechDropdowns();
+      $("c-date").value = todayISO();
+      $("payout-date-filter").value = todayISO();
+      $("reg-date-badge").textContent = todayISO();
+    }
+
+    function refreshTechDropdowns() {
+      const cSel = $("c-assign-tech"), mSel = $("m-tech"), pSel = $("payout-tech-filter");
+      const cVal = cSel.value, mVal = mSel.value, pVal = pSel.value;
+      cSel.innerHTML = `<option value="">-- Unassigned --</option>`;
+      mSel.innerHTML = `<option value="">-- Unassigned --</option>`;
+      pSel.innerHTML = `<option value="ALL">All Technicians</option>`;
+      technicians.forEach(t => {
+        cSel.add(new Option(t.name, t.name));
+        mSel.add(new Option(t.name, t.name));
+        pSel.add(new Option(t.name, t.name));
+      });
+      cSel.value = cVal;
+      mSel.value = mVal;
+      pSel.value = pVal || "ALL";
+    }
+
+    function saveCalls() {
+      try {
+        localStorage.setItem("srisakthi_crm_calls_v1", JSON.stringify(calls));
+        localStorage.setItem("srisakthi_crm_techs_v1", JSON.stringify(technicians));
+      } catch (e) {}
+      renderAll();
+      if (crmDocRef) {
+        setDoc(crmDocRef, { calls, technicians }, { merge: true }).catch(err => console.error("Cloud save:", err));
+      }
+    }
+
+    async function init() {
+      try {
+        const rawT = localStorage.getItem("srisakthi_crm_techs_v1");
+        if (rawT) technicians = JSON.parse(rawT);
+      } catch (e) {}
+      populateDropdowns();
+      try {
+        const raw = localStorage.getItem("srisakthi_crm_calls_v1");
+        if (raw) calls = JSON.parse(raw);
+      } catch (e) {}
+      renderAll();
+
+      try {
+        const app = initializeApp(FIREBASE_CONFIG);
+        const auth = getAuth(app);
+        db = getFirestore(app);
+        await signInAnonymously(auth);
+        crmDocRef = doc(db, "artifacts", appId, "public", "data", "crm", "callsState");
+        $("cloud-badge").textContent = "🟢 Live Cloud Synced";
+        $("cloud-badge").className = "font-semibold text-emerald-300";
+
+        onSnapshot(crmDocRef, (snap) => {
+          if (snap.exists()) {
+            const d = snap.data();
+            if (Array.isArray(d.calls)) {
+              calls = d.calls;
+              try { localStorage.setItem("srisakthi_crm_calls_v1", JSON.stringify(calls)); } catch (e) {}
+            }
+            if (Array.isArray(d.technicians) && d.technicians.length) {
+              technicians = d.technicians;
+              try { localStorage.setItem("srisakthi_crm_techs_v1", JSON.stringify(technicians)); } catch (e) {}
+              refreshTechDropdowns();
+            }
+            renderAll();
+          }
+        });
+      } catch (e) {
+        $("cloud-badge").textContent = "🟠 Local Mode";
+      }
+    }
+
+    // Tabs
+    document.querySelectorAll(".nav-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.tab;
+        document.querySelectorAll(".nav-btn").forEach(b => {
+          b.classList.remove("tab-active");
+          b.classList.add("text-white");
+        });
+        btn.classList.add("tab-active");
+        btn.classList.remove("text-white");
+        ["register", "board", "payouts", "settlement", "techs"].forEach(v => {
+          $(`view-${v}`).classList.toggle("hidden", v !== target);
+        });
+      });
+    });
+
+    // Strict 10-digit mobile inputs
+    ["c-mob1", "c-mob2", "new-tech-phone"].forEach(id => {
+      $(id).addEventListener("input", e => {
+        e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10);
+      });
+    });
+
+    // Add Technician directly in UI
+    $("add-tech-form").addEventListener("submit", e => {
+      e.preventDefault();
+      const name = $("new-tech-name").value.trim();
+      const phone = $("new-tech-phone").value.trim();
+      if (!name) return;
+      if (technicians.some(t => t.name.toLowerCase() === name.toLowerCase())) {
+        showToast("Technician already exists!", "error");
+        return;
+      }
+      technicians.push({ name, phone });
+      refreshTechDropdowns();
+      saveCalls();
+      $("new-tech-name").value = "";
+      $("new-tech-phone").value = "";
+      showToast(`✅ Added Technician: ${name}`, "success");
+    });
+      $("m-tech").add(new Option("-- Unassigned --", ""), 0);
+      $("c-date").value = todayISO();
+      $("payout-date-filter").value = todayISO();
+      $("reg-date-badge").textContent = todayISO();
+    }
+
+    function saveCalls() {
+      try {
+        localStorage.setItem("srisakthi_crm_calls_v1", JSON.stringify(calls));
+      } catch (e) {}
+      renderAll();
+      if (crmDocRef) {
+        setDoc(crmDocRef, { calls }, { merge: true }).catch(err => console.error("Cloud save:", err));
+      }
+    }
+
+    async function init() {
+      populateDropdowns();
+      try {
+        const raw = localStorage.getItem("srisakthi_crm_calls_v1");
+        if (raw) calls = JSON.parse(raw);
+      } catch (e) {}
+      renderAll();
+
+      try {
+        const app = initializeApp(FIREBASE_CONFIG);
+        const auth = getAuth(app);
+        db = getFirestore(app);
+        await signInAnonymously(auth);
+        crmDocRef = doc(db, "artifacts", appId, "public", "data", "crm", "callsState");
+        $("cloud-badge").textContent = "🟢 Live Cloud Synced";
+        $("cloud-badge").className = "font-semibold text-emerald-300";
+
+        onSnapshot(crmDocRef, (snap) => {
+          if (snap.exists() && Array.isArray(snap.data().calls)) {
+            calls = snap.data().calls;
+            try { localStorage.setItem("srisakthi_crm_calls_v1", JSON.stringify(calls)); } catch (e) {}
+            renderAll();
+          }
+        });
+      } catch (e) {
+        $("cloud-badge").textContent = "🟠 Local Mode";
+      }
+    }
+
+    // Tabs
+    document.querySelectorAll(".nav-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.tab;
+        document.querySelectorAll(".nav-btn").forEach(b => {
+          b.classList.remove("tab-active");
+          b.classList.add("text-white");
+        });
+        btn.classList.add("tab-active");
+        btn.classList.remove("text-white");
+        ["register", "board", "payouts", "settlement"].forEach(v => {
+          $(`view-${v}`).classList.toggle("hidden", v !== target);
+        });
+      });
+    });
+
+    // Strict 10-digit mobile inputs
+    ["c-mob1", "c-mob2"].forEach(id => {
+      $(id).addEventListener("input", e => {
+        e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10);
+      });
+    });
+
+    // Register Call
+    $("call-register-form").addEventListener("submit", e => {
+      e.preventDefault();
+      const mob1 = $("c-mob1").value.trim();
+      if (mob1.length !== 10) {
+        showToast("Mobile Number 1 must be exactly 10 digits!", "error");
+        return;
+      }
+      const newCall = {
+        id: "CALL_" + Date.now(),
+        date: $("c-date").value || todayISO(),
+        woNo: $("c-wo-no").value.trim() || "NIL",
+        customerName: $("c-cust-name").value.trim(),
+        address: $("c-address").value.trim(),
+        location: $("c-location").value,
+        mobile1: mob1,
+        mobile2: $("c-mob2").value.trim(),
+        brand: $("c-brand").value,
+        product: $("c-product").value,
+        warranty: $("c-warranty").value,
+        serviceType: $("c-service-type").value,
+        ccoRemarks: $("c-cco-remarks").value.trim(),
+        techName: $("c-assign-tech").value,
+        feedback: "Set Call Back",
+        status: "Pending",
+        engRemarks: "",
+        serviceLoc: "On-Site",
+        advance: 0,
+        model: "", serial: "", dop: "", orderNo: "", partStatus: "Requested",
+        spares: [],
+        iw: { labor: 0, travel: 0, parts: 0, gas: 0, other: 0 },
+        oow: { amc: 0, labor: 0, part: 0, gas: 0, otherSvc: 0, otherPart: 0, discount: 0 },
+        techPayout: { result: "Completed", labor: 0, travel: 0, gas: 0, other: 0, approved: false }
+      };
+      calls.unshift(newCall);
+      saveCalls();
+      showToast(`✅ Call Registered: ${newCall.customerName}`, "success");
+      $("c-wo-no").value = "";
+      $("c-cust-name").value = "";
+      $("c-address").value = "";
+      $("c-mob1").value = "";
+      $("c-mob2").value = "";
+      $("c-cco-remarks").value = "";
+    });
+
+    function renderAll() {
+      $("calls-count-badge").textContent = `Total Calls: ${calls.length}`;
+      renderBoard();
+      renderPayouts();
+      renderSettlement();
+      renderTechsManage();
+    }
+
+    function renderTechsManage() {
+      $("techs-manage-tbody").innerHTML = technicians.map((t, idx) => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-2.5 px-4 font-bold text-slate-900">👨‍🔧 ${t.name}</td>
+          <td class="py-2.5 px-4 font-mono font-semibold text-slate-600">${t.phone || "—"}</td>
+          <td class="py-2.5 px-4 text-center">
+            <button type="button" data-del-tech="${idx}" class="del-tech-btn px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold text-[11px]">Remove</button>
+          </td>
+        </tr>
+      `).join("");
+      document.querySelectorAll(".del-tech-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const i = Number(btn.dataset.delTech);
+          const removed = technicians.splice(i, 1);
+          refreshTechDropdowns();
+          saveCalls();
+          showToast(`Removed ${removed[0]?.name || "technician"}`, "info");
+        });
+      });
+    }
+
+    function sendDailyPayoutWA(techName, pool) {
+      const list = pool.filter(c => c.techName === techName);
+      const tObj = technicians.find(t => t.name === techName);
+      let grand = 0;
+      const lines = list.map((c, idx) => {
+        const p = c.techPayout || {};
+        const tot = p.result === "Not Attended" ? 0 : (Number(p.labor || 0) + Number(p.travel || 0) + Number(p.gas || 0) + Number(p.other || 0));
+        grand += tot;
+        return `${idx + 1}. *${c.woNo}* (${c.customerName}) - ${p.result || 'Pending'}: *₹${formatINR(tot)}* (L:${p.labor||0} T:${p.travel||0} G:${p.gas||0} O:${p.other||0})`;
+      });
+      const msg = [
+        `*SRI SAKTHI ELECTRONICS — DAILY CALL PAYOUT*`,
+        `Date: *${$("payout-date-filter").value}*`,
+        `Technician: *${techName}*`,
+        `--------------------------------`,
+        ...lines,
+        `--------------------------------`,
+        `*Total Daily Payout: ₹${formatINR(grand)}*`
+      ].join("\n");
+      const phone = (tObj?.phone || "").replace(/\D/g, "");
+      window.open(`https://wa.me/${phone.length === 10 ? "91" + phone : ""}?text=${encodeURIComponent(msg)}`, "_blank");
+    }
+
+    function renderSettlement() {
+      $("settlement-tbody").innerHTML = calls.map(c => {
+        const spareVal = (c.spares || []).reduce((s, x) => s + Number(x.qty || 0) * Number(x.price || 0), 0);
+        const iw = c.iw || {};
+        const iwTot = Number(iw.labor||0)+Number(iw.travel||0)+Number(iw.parts||0)+Number(iw.gas||0)+Number(iw.other||0);
+        const oow = c.oow || {};
+        const oowTot = Number(oow.amc||0)+Number(oow.labor||0)+Number(oow.part||0)+Number(oow.gas||0)+Number(oow.otherSvc||0)+Number(oow.otherPart||0)-Number(oow.discount||0);
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2.5 px-3"><b>${c.woNo}</b><div class="text-[10px] text-slate-400">${c.date}</div></td>
+            <td class="py-2.5 px-3"><b>${c.customerName}</b><div class="text-[10px] text-slate-500">${c.product}</div></td>
+            <td class="py-2.5 px-3 font-semibold">${c.warranty}</td>
+            <td class="py-2.5 px-3 text-right font-bold">₹${formatINR(spareVal)}</td>
+            <td class="py-2.5 px-3 text-right font-bold text-blue-800">₹${formatINR(iwTot)}</td>
+            <td class="py-2.5 px-3 text-right font-bold text-rose-800">₹${formatINR(oowTot)}</td>
+            <td class="py-2.5 px-3 text-center">${c.status}</td>
+            <td class="py-2.5 px-3 text-center">
+              <button type="button" data-edit-id="${c.id}" class="settle-edit-btn px-2.5 py-1 rounded bg-[#0F1E4A] text-white text-[10px] font-bold">Edit</button>
+            </td>
+          </tr>
+        `;
+      }).join("") || `<tr><td colspan="8" class="py-6 text-center text-slate-400">No calls recorded yet.</td></tr>`;
+
+      document.querySelectorAll(".settle-edit-btn").forEach(b => {
+        b.addEventListener("click", () => openEditModal(b.dataset.editId));
+      });
+    }
+
+    // Modal Logic
+    function openEditModal(id) {
+      const c = calls.find(x => x.id === id);
+      if (!c) return;
+      $("m-call-id").value = c.id;
+      $("modal-title").textContent = `Update Call: ${c.customerName}`;
+      $("modal-subtitle").textContent = `${c.brand} ${c.product} • ${c.location} • ${c.mobile1}`;
+      $("m-wo").value = c.woNo;
+      $("m-tech").value = c.techName || "";
+      $("m-feedback").value = c.feedback || "Set Call Back";
+      $("m-status").value = c.status || "Pending";
+      $("m-eng-remarks").value = c.engRemarks || "";
+      $("m-service-loc").value = c.serviceLoc || "On-Site";
+      $("m-advance").value = c.advance || 0;
+      $("m-model").value = c.model || "";
+      $("m-serial").value = c.serial || "";
+      $("m-dop").value = c.dop || "";
+      $("m-order-no").value = c.orderNo || "";
+      $("m-part-status").value = c.partStatus || "Requested";
+
+      modalSpares = JSON.parse(JSON.stringify(c.spares || []));
+      renderModalSpares();
+
+      const iw = c.iw || {};
+      $("m-iw-labor").value = iw.labor || "";
+      $("m-iw-travel").value = iw.travel || "";
+      $("m-iw-parts").value = iw.parts || "";
+      $("m-iw-gas").value = iw.gas || "";
+      $("m-iw-other").value = iw.other || "";
+
+      const oow = c.oow || {};
+      $("m-oow-amc").value = oow.amc || "";
+      $("m-oow-labor").value = oow.labor || "";
+      $("m-oow-part").value = oow.part || "";
+      $("m-oow-gas").value = oow.gas || "";
+      $("m-oow-other-svc").value = oow.otherSvc || "";
+      $("m-oow-other-part").value = oow.otherPart || "";
+      $("m-oow-discount").value = oow.discount || "";
+
+      updateModalTotals();
+      $("edit-modal").classList.remove("hidden");
+    }
+
+    function renderModalSpares() {
+      $("m-spares-list").innerHTML = modalSpares.map((s, idx) => `
+        <div class="grid grid-cols-12 gap-2 items-center">
+          <input type="text" data-si="${idx}" data-sf="code" value="${s.code || ''}" placeholder="Part Code" class="s-inp col-span-3 rounded border border-slate-300 px-2 py-1 bg-white" />
+          <input type="text" data-si="${idx}" data-sf="desc" value="${s.desc || ''}" placeholder="Description" class="s-inp col-span-4 rounded border border-slate-300 px-2 py-1 bg-white" />
+          <input type="number" data-si="${idx}" data-sf="qty" value="${s.qty || 1}" class="s-inp col-span-2 rounded border border-slate-300 px-2 py-1 bg-white text-center" />
+          <input type="number" data-si="${idx}" data-sf="price" value="${s.price || 0}" placeholder="Price ₹" class="s-inp col-span-2 rounded border border-slate-300 px-2 py-1 bg-white text-right" />
+          <button type="button" data-del-s="${idx}" class="del-s-btn col-span-1 text-rose-600 font-bold">✕</button>
+        </div>
+      `).join("");
+      document.querySelectorAll(".s-inp").forEach(inp => {
+        inp.addEventListener("input", () => {
+          modalSpares[inp.dataset.si][inp.dataset.sf] = inp.value;
+        });
+      });
+      document.querySelectorAll(".del-s-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          modalSpares.splice(Number(btn.dataset.delS), 1);
+          renderModalSpares();
+        });
+      });
+    }
+
+    $("m-add-spare-btn").addEventListener("click", () => {
+      modalSpares.push({ code: "", desc: "", qty: 1, price: 0 });
+      renderModalSpares();
+    });
+
+    function updateModalTotals() {
+      const iwTot = ["m-iw-labor","m-iw-travel","m-iw-parts","m-iw-gas","m-iw-other"].reduce((s,id)=>s+Number($(id).value||0),0);
+      $("m-iw-total-lbl").textContent = `Total: ₹${formatINR(iwTot)}`;
+      const oowTot = ["m-oow-amc","m-oow-labor","m-oow-part","m-oow-gas","m-oow-other-svc","m-oow-other-part"].reduce((s,id)=>s+Number($(id).value||0),0) - Number($("m-oow-discount").value||0);
+      $("m-oow-total-lbl").textContent = `Total: ₹${formatINR(oowTot)}`;
+    }
+    ["m-iw-labor","m-iw-travel","m-iw-parts","m-iw-gas","m-iw-other","m-oow-amc","m-oow-labor","m-oow-part","m-oow-gas","m-oow-other-svc","m-oow-other-part","m-oow-discount"].forEach(id => {
+      $(id).addEventListener("input", updateModalTotals);
+    });
+
+    $("close-modal-btn").addEventListener("click", () => $("edit-modal").classList.add("hidden"));
+
+    $("m-save-btn").addEventListener("click", () => {
+      const id = $("m-call-id").value;
+      const c = calls.find(x => x.id === id);
+      if (!c) return;
+      c.woNo = $("m-wo").value.trim() || "NIL";
+      c.techName = $("m-tech").value;
+      c.feedback = $("m-feedback").value;
+      c.status = $("m-status").value;
+      c.engRemarks = $("m-eng-remarks").value.trim();
+      c.serviceLoc = $("m-service-loc").value;
+      c.advance = Number($("m-advance").value || 0);
+      c.model = $("m-model").value.trim();
+      c.serial = $("m-serial").value.trim();
+      c.dop = $("m-dop").value;
+      c.orderNo = $("m-order-no").value.trim();
+      c.partStatus = $("m-part-status").value;
+      c.spares = modalSpares;
+      c.iw = {
+        labor: Number($("m-iw-labor").value || 0),
+        travel: Number($("m-iw-travel").value || 0),
+        parts: Number($("m-iw-parts").value || 0),
+        gas: Number($("m-iw-gas").value || 0),
+        other: Number($("m-iw-other").value || 0)
+      };
+      c.oow = {
+        amc: Number($("m-oow-amc").value || 0),
+        labor: Number($("m-oow-labor").value || 0),
+        part: Number($("m-oow-part").value || 0),
+        gas: Number($("m-oow-gas").value || 0),
+        otherSvc: Number($("m-oow-other-svc").value || 0),
+        otherPart: Number($("m-oow-other-part").value || 0),
+        discount: Number($("m-oow-discount").value || 0)
+      };
+      saveCalls();
+      $("edit-modal").classList.add("hidden");
+      showToast("✅ Call updated successfully!", "success");
+    });
+
+    $("export-calls-csv").addEventListener("click", () => {
+      const headers = ["Date","WO No","Customer","Location","Mobile1","Brand","Product","Warranty","Service Type","Technician","Service Loc","Status","Feedback"];
+      const rows = calls.map(c => [c.date, c.woNo, c.customerName, c.location, c.mobile1, c.brand, c.product, c.warranty, c.serviceType, c.techName, c.serviceLoc, c.status, c.feedback]);
+      const csv = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","))].join("\n");
+      const a = document.createElement("a");
+      a.href = encodeURI(csv);
+      a.download = `SriSakthi_CRM_Calls_${todayISO()}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    });
+
+    window.addEventListener("DOMContentLoaded", init);
+  </script>
+</body>
+</html>

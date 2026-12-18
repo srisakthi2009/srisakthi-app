@@ -137,23 +137,31 @@
             <select id="c-service-type" required class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold focus:border-[#0F1E4A] focus:outline-none"></select>
           </div>
 
-          <div class="sm:col-span-2 lg:col-span-2">
+          <div class="sm:col-span-2 lg:col-span-3">
             <label class="block text-xs font-bold text-slate-600 mb-1">CCO Remarks (Appointment / Customer Notes)</label>
             <input type="text" id="c-cco-remarks" placeholder="Customer preferred time, issue details..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium focus:border-[#0F1E4A] focus:outline-none" />
-          </div>
-          <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">Assign Technician (Optional)</label>
-            <select id="c-assign-tech" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold focus:border-[#0F1E4A] focus:outline-none">
-              <option value="">-- Unassigned --</option>
-            </select>
           </div>
 
           <div class="sm:col-span-2 lg:col-span-3 pt-2">
             <button type="submit" class="w-full py-3.5 rounded-2xl bg-[#0F1E4A] hover:bg-[#1e3a8a] text-white font-extrabold text-sm tracking-wide shadow-md transition">
-              + REGISTER SERVICE CALL
+              + REGISTER SERVICE CALL (AUTO-SAVES TO CLOUD)
             </button>
           </div>
         </form>
+
+        <!-- Bulk Call Import (Excel/CSV) -->
+        <div class="border-t border-slate-200 bg-slate-50 p-5 sm:p-6 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-extrabold text-[#0F1E4A]">📥 Bulk Call Import (Excel / CSV)</h3>
+              <p class="text-[11px] text-slate-500">10+ கஸ்டமர் அட்ரஸ்களை ஒரே நேரத்தில் Excel/CSV-ல் அப்லோட் செய்யலாம்</p>
+            </div>
+            <button type="button" id="download-bulk-call-sample" class="px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-[#0F1E4A]">
+              📄 Download Sample CSV
+            </button>
+          </div>
+          <input type="file" id="bulk-call-input" accept=".csv" class="block w-full text-xs font-semibold text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-emerald-600 file:text-white hover:file:bg-emerald-700 cursor-pointer" />
+        </div>
       </div>
     </section>
 
@@ -166,7 +174,7 @@
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <input type="text" id="board-search" placeholder="Search WO, Name, Mobile, Area..." class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium w-56" />
-          <select id="board-status-filter" class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-bold">
+          <select id="board-status-filter" class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-bold bg-white">
             <option value="ALL">All Status</option>
             <option value="Pending">Pending</option>
             <option value="Spare Pending">Spare Pending</option>
@@ -181,16 +189,16 @@
 
       <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
         <div class="overflow-x-auto table-scroll">
-          <table class="w-full text-left border-collapse text-xs">
+          <table class="w-full text-left border-collapse text-xs min-w-[900px]">
             <thead>
-              <tr class="bg-[#0F1E4A] text-white uppercase text-[10px] tracking-wider">
-                <th class="py-3 px-3">Date / WO #</th>
-                <th class="py-3 px-3">Customer & Area</th>
-                <th class="py-3 px-3">Product & Warranty</th>
-                <th class="py-3 px-3">Technician</th>
-                <th class="py-3 px-3">Location</th>
-                <th class="py-3 px-3">Status & Feedback</th>
-                <th class="py-3 px-3 text-center">Action</th>
+              <tr class="bg-[#0F1E4A] text-white uppercase text-[10px]">
+                <th class="py-2.5 px-3">WO # / Date</th>
+                <th class="py-2.5 px-3">Customer / Area / Mobile</th>
+                <th class="py-2.5 px-3">Product / Warranty / Type</th>
+                <th class="py-2.5 px-3">Technician</th>
+                <th class="py-2.5 px-3">Location</th>
+                <th class="py-2.5 px-3">Status & Feedback</th>
+                <th class="py-2.5 px-3 text-center">Action</th>
               </tr>
             </thead>
             <tbody id="board-tbody" class="divide-y divide-slate-200"></tbody>
@@ -512,17 +520,14 @@
     }
 
     function refreshTechDropdowns() {
-      const cSel = $("c-assign-tech"), mSel = $("m-tech"), pSel = $("payout-tech-filter");
-      const cVal = cSel.value, mVal = mSel.value, pVal = pSel.value;
-      cSel.innerHTML = `<option value="">-- Unassigned --</option>`;
+      const mSel = $("m-tech"), pSel = $("payout-tech-filter");
+      const mVal = mSel.value, pVal = pSel.value;
       mSel.innerHTML = `<option value="">-- Unassigned --</option>`;
       pSel.innerHTML = `<option value="ALL">All Technicians</option>`;
       technicians.forEach(t => {
-        cSel.add(new Option(t.name, t.name));
         mSel.add(new Option(t.name, t.name));
         pSel.add(new Option(t.name, t.name));
       });
-      cSel.value = cVal;
       mSel.value = mVal;
       pSel.value = pVal || "ALL";
     }
@@ -619,73 +624,6 @@
       $("new-tech-phone").value = "";
       showToast(`✅ Added Technician: ${name}`, "success");
     });
-      $("m-tech").add(new Option("-- Unassigned --", ""), 0);
-      $("c-date").value = todayISO();
-      $("payout-date-filter").value = todayISO();
-      $("reg-date-badge").textContent = todayISO();
-    }
-
-    function saveCalls() {
-      try {
-        localStorage.setItem("srisakthi_crm_calls_v1", JSON.stringify(calls));
-      } catch (e) {}
-      renderAll();
-      if (crmDocRef) {
-        setDoc(crmDocRef, { calls }, { merge: true }).catch(err => console.error("Cloud save:", err));
-      }
-    }
-
-    async function init() {
-      populateDropdowns();
-      try {
-        const raw = localStorage.getItem("srisakthi_crm_calls_v1");
-        if (raw) calls = JSON.parse(raw);
-      } catch (e) {}
-      renderAll();
-
-      try {
-        const app = initializeApp(FIREBASE_CONFIG);
-        const auth = getAuth(app);
-        db = getFirestore(app);
-        await signInAnonymously(auth);
-        crmDocRef = doc(db, "artifacts", appId, "public", "data", "crm", "callsState");
-        $("cloud-badge").textContent = "🟢 Live Cloud Synced";
-        $("cloud-badge").className = "font-semibold text-emerald-300";
-
-        onSnapshot(crmDocRef, (snap) => {
-          if (snap.exists() && Array.isArray(snap.data().calls)) {
-            calls = snap.data().calls;
-            try { localStorage.setItem("srisakthi_crm_calls_v1", JSON.stringify(calls)); } catch (e) {}
-            renderAll();
-          }
-        });
-      } catch (e) {
-        $("cloud-badge").textContent = "🟠 Local Mode";
-      }
-    }
-
-    // Tabs
-    document.querySelectorAll(".nav-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const target = btn.dataset.tab;
-        document.querySelectorAll(".nav-btn").forEach(b => {
-          b.classList.remove("tab-active");
-          b.classList.add("text-white");
-        });
-        btn.classList.add("tab-active");
-        btn.classList.remove("text-white");
-        ["register", "board", "payouts", "settlement"].forEach(v => {
-          $(`view-${v}`).classList.toggle("hidden", v !== target);
-        });
-      });
-    });
-
-    // Strict 10-digit mobile inputs
-    ["c-mob1", "c-mob2"].forEach(id => {
-      $(id).addEventListener("input", e => {
-        e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10);
-      });
-    });
 
     // Register Call
     $("call-register-form").addEventListener("submit", e => {
@@ -709,7 +647,7 @@
         warranty: $("c-warranty").value,
         serviceType: $("c-service-type").value,
         ccoRemarks: $("c-cco-remarks").value.trim(),
-        techName: $("c-assign-tech").value,
+        techName: "",
         feedback: "Set Call Back",
         status: "Pending",
         engRemarks: "",
@@ -732,6 +670,75 @@
       $("c-cco-remarks").value = "";
     });
 
+    // Bulk Call Import (CSV)
+    $("download-bulk-call-sample")?.addEventListener("click", () => {
+      const headers = ["WO No","Customer Name","Address","Location","Mobile1","Mobile2","Brand","Product","Warranty","Service Type","CCO Remarks"];
+      const sample = ["WO12345","Karthik","12 Anna Nagar","Thanjavur","9876543210","","Haier","Home Air Conditioner","In Warranty","Customer Service","Call morning"];
+      const csv = "data:text/csv;charset=utf-8," + headers.join(",") + "\n" + sample.map(v => `"${v}"`).join(",");
+      const a = document.createElement("a");
+      a.href = encodeURI(csv);
+      a.download = "SriSakthi_Bulk_Calls_Sample.csv";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    });
+
+    $("bulk-call-input")?.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        const lines = evt.target.result.split(/\r?\n/).filter(l => l.trim());
+        if (lines.length < 2) {
+          showToast("CSV file is empty!", "error");
+          return;
+        }
+        let added = 0;
+        const now = Date.now();
+        for (let i = 1; i < lines.length; i++) {
+          const cols = lines[i].split(",").map(c => c.replace(/^"|"$/g, "").trim());
+          const custName = cols[1] || "";
+          const mob1 = (cols[4] || "").replace(/\D/g, "").slice(0, 10);
+          if (!custName || mob1.length < 10) continue;
+          calls.unshift({
+            id: `CALL_${now}_${i}`,
+            date: todayISO(),
+            woNo: cols[0] || "NIL",
+            customerName: custName,
+            address: cols[2] || "",
+            location: cols[3] || "Thanjavur",
+            mobile1: mob1,
+            mobile2: (cols[5] || "").replace(/\D/g, "").slice(0, 10),
+            brand: cols[6] || "Haier",
+            product: cols[7] || "Home Air Conditioner",
+            warranty: cols[8] || "In Warranty",
+            serviceType: cols[9] || "Customer Service",
+            ccoRemarks: cols[10] || "",
+            techName: "",
+            feedback: "Set Call Back",
+            status: "Pending",
+            engRemarks: "",
+            serviceLoc: "On-Site",
+            advance: 0,
+            model: "", serial: "", dop: "", orderNo: "", partStatus: "Requested",
+            spares: [],
+            iw: { labor: 0, travel: 0, parts: 0, gas: 0, other: 0 },
+            oow: { amc: 0, labor: 0, part: 0, gas: 0, otherSvc: 0, otherPart: 0, discount: 0 },
+            techPayout: { result: "Completed", labor: 0, travel: 0, gas: 0, other: 0, approved: false }
+          });
+          added++;
+        }
+        if (added > 0) {
+          saveCalls();
+          showToast(`✅ Imported ${added} bulk calls successfully!`, "success");
+        } else {
+          showToast("No valid rows found (need Customer Name & 10-digit Mobile1).", "error");
+        }
+        e.target.value = "";
+      };
+      reader.readAsText(file);
+    });
+
     function renderAll() {
       $("calls-count-badge").textContent = `Total Calls: ${calls.length}`;
       renderBoard();
@@ -740,19 +747,180 @@
       renderTechsManage();
     }
 
-    function renderTechsManage() {
-      $("techs-manage-tbody").innerHTML = technicians.map((t, idx) => `
+    function renderBoard() {
+      const q = ($("board-search")?.value || "").trim().toLowerCase();
+      const st = $("board-status-filter")?.value || "ALL";
+      const filtered = calls.filter(c => {
+        if (st === "Spare Pending" && c.feedback !== "Spare Pending") return false;
+        if (st !== "ALL" && st !== "Spare Pending" && c.status !== st) return false;
+        if (!q) return true;
+        return (c.woNo || "").toLowerCase().includes(q) ||
+               (c.customerName || "").toLowerCase().includes(q) ||
+               (c.mobile1 || "").includes(q) ||
+               (c.location || "").toLowerCase().includes(q);
+      });
+
+      $("board-tbody").innerHTML = filtered.map(c => `
         <tr class="hover:bg-slate-50">
-          <td class="py-2.5 px-4 font-bold text-slate-900">👨‍🔧 ${t.name}</td>
-          <td class="py-2.5 px-4 font-mono font-semibold text-slate-600">${t.phone || "—"}</td>
+          <td class="py-2.5 px-3"><b>${c.woNo}</b><div class="text-[10px] text-slate-400">${c.date}</div></td>
+          <td class="py-2.5 px-3"><b>${c.customerName}</b><div class="text-[10px] text-slate-500">${c.location} • ${c.mobile1}</div></td>
+          <td class="py-2.5 px-3"><b>${c.brand} ${c.product}</b><div class="text-[10px] text-slate-500">${c.warranty} • ${c.serviceType}</div></td>
+          <td class="py-2.5 px-3 font-semibold">${c.techName || '<span class="text-slate-400">Unassigned</span>'}</td>
+          <td class="py-2.5 px-3 font-semibold">${c.serviceLoc || "On-Site"}</td>
+          <td class="py-2.5 px-3">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${c.status === 'Completed' || c.status === 'Closed' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${c.status}</span>
+            <div class="text-[10px] text-slate-500 mt-0.5">${c.feedback || ""}</div>
+          </td>
+          <td class="py-2.5 px-3 text-center">
+            <button type="button" data-edit-id="${c.id}" class="board-edit-btn px-3 py-1 rounded-lg bg-[#0F1E4A] hover:bg-[#1e3a8a] text-white text-[10px] font-bold">Edit / Assign</button>
+          </td>
+        </tr>
+      `).join("") || `<tr><td colspan="7" class="py-6 text-center text-slate-400">No calls found.</td></tr>`;
+
+      document.querySelectorAll(".board-edit-btn").forEach(b => {
+        b.addEventListener("click", () => openEditModal(b.dataset.editId));
+      });
+    }
+
+    $("board-search")?.addEventListener("input", renderBoard);
+    $("board-status-filter")?.addEventListener("change", renderBoard);
+
+    function renderPayouts() {
+      const dFilter = $("payout-date-filter")?.value || todayISO();
+      const tFilter = $("payout-tech-filter")?.value || "ALL";
+      const pool = calls.filter(c => c.date === dFilter && c.techName && (tFilter === "ALL" || c.techName === tFilter));
+
+      const techsInPool = [...new Set(pool.map(c => c.techName))];
+      $("payout-summary-bar").innerHTML = techsInPool.length
+        ? techsInPool.map(tn => `
+            <button type="button" data-wa-payout="${tn}" class="wa-payout-btn px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs">
+              📲 Send Daily Payout WhatsApp: ${tn}
+            </button>
+          `).join("")
+        : `<span class="text-xs text-slate-400 font-semibold">Assign calls to a technician on ${dFilter} to approve payouts.</span>`;
+
+      document.querySelectorAll(".wa-payout-btn").forEach(btn => {
+        btn.addEventListener("click", () => sendDailyPayoutWA(btn.dataset.waPayout, pool));
+      });
+
+      $("payouts-tbody").innerHTML = pool.map(c => {
+        const p = c.techPayout || { result: "Completed", labor: 0, travel: 0, gas: 0, other: 0, approved: false };
+        const tot = p.result === "Not Attended" ? 0 : (Number(p.labor||0)+Number(p.travel||0)+Number(p.gas||0)+Number(p.other||0));
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2 px-3"><b>${c.woNo}</b><div class="text-[10px] text-slate-500">${c.customerName}</div></td>
+            <td class="py-2 px-3 font-bold">${c.techName}</td>
+            <td class="py-2 px-2">
+              <select data-pid="${c.id}" data-pf="result" class="p-inp rounded border border-slate-300 px-1.5 py-1 text-[11px] font-bold">
+                <option value="Completed" ${p.result==="Completed"?"selected":""}>Completed</option>
+                <option value="Part Pending" ${p.result==="Part Pending"?"selected":""}>Part Pending</option>
+                <option value="Not Attended" ${p.result==="Not Attended"?"selected":""}>Not Attended (₹0)</option>
+              </select>
+            </td>
+            <td class="py-2 px-2"><input type="number" data-pid="${c.id}" data-pf="labor" value="${p.labor||0}" class="p-inp w-16 rounded border border-slate-300 px-1.5 py-1 text-right" /></td>
+            <td class="py-2 px-2"><input type="number" data-pid="${c.id}" data-pf="travel" value="${p.travel||0}" class="p-inp w-16 rounded border border-slate-300 px-1.5 py-1 text-right" /></td>
+            <td class="py-2 px-2"><input type="number" data-pid="${c.id}" data-pf="gas" value="${p.gas||0}" class="p-inp w-16 rounded border border-slate-300 px-1.5 py-1 text-right" /></td>
+            <td class="py-2 px-2"><input type="number" data-pid="${c.id}" data-pf="other" value="${p.other||0}" class="p-inp w-16 rounded border border-slate-300 px-1.5 py-1 text-right" /></td>
+            <td class="py-2 px-3 text-right font-extrabold text-emerald-700">₹${formatINR(tot)}</td>
+            <td class="py-2 px-2 text-center">
+              <button type="button" data-save-p="${c.id}" class="save-p-btn px-2.5 py-1 rounded bg-[#0F1E4A] text-white text-[10px] font-bold">${p.approved ? "Approved ✅" : "Approve"}</button>
+            </td>
+          </tr>
+        `;
+      }).join("") || `<tr><td colspan="9" class="py-6 text-center text-slate-400">No calls found for selected date/tech.</td></tr>`;
+
+      document.querySelectorAll(".save-p-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.saveP;
+          const c = calls.find(x => x.id === id);
+          if (!c) return;
+          c.techPayout = c.techPayout || {};
+          document.querySelectorAll(`.p-inp[data-pid="${id}"]`).forEach(inp => {
+            c.techPayout[inp.dataset.pf] = inp.dataset.pf === "result" ? inp.value : Number(inp.value || 0);
+          });
+          c.techPayout.approved = true;
+          saveCalls();
+          showToast("✅ Payout approved!", "success");
+        });
+      });
+    }
+
+    $("payout-date-filter")?.addEventListener("change", renderPayouts);
+    $("payout-tech-filter")?.addEventListener("change", renderPayouts);
+
+    function sendDailyPayoutWA(techName, pool) {
+      const tCalls = pool.filter(c => c.techName === techName);
+      if (!tCalls.length) return;
+      let total = 0;
+      const lines = tCalls.map((c, idx) => {
+        const p = c.techPayout || { result: "Completed", labor: 0, travel: 0, gas: 0, other: 0 };
+        const sum = p.result === "Not Attended" ? 0 : (Number(p.labor||0)+Number(p.travel||0)+Number(p.gas||0)+Number(p.other||0));
+        total += sum;
+        return `${idx + 1}. *${c.woNo}* (${c.customerName}) - ${p.result}: ₹${formatINR(sum)}`;
+      });
+      const msg = [
+        `*SRI SAKTHI ELECTRONICS — DAILY TECH PAYOUT*`,
+        `Date: *${$("payout-date-filter")?.value || todayISO()}*`,
+        `Tech: *${techName}*`,
+        `--------------------------------`,
+        ...lines,
+        `--------------------------------`,
+        `*Total Approved Payout: ₹${formatINR(total)}*`
+      ].join("\n");
+      const techObj = technicians.find(t => t.name === techName);
+      const phone = (techObj?.phone || "").replace(/\D/g, "");
+      const url = phone.length === 10
+        ? `https://wa.me/91${phone}?text=${encodeURIComponent(msg)}`
+        : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+      window.open(url, "_blank");
+    }
+
+    function renderSettlement() {
+      const tbody = $("settlement-tbody");
+      if (!tbody) return;
+      tbody.innerHTML = calls.map(c => {
+        const iw = c.iw || {};
+        const oow = c.oow || {};
+        const iwTot = Number(iw.labor||0)+Number(iw.travel||0)+Number(iw.parts||0)+Number(iw.gas||0)+Number(iw.other||0);
+        const oowTot = Number(oow.amc||0)+Number(oow.labor||0)+Number(oow.part||0)+Number(oow.gas||0)+Number(oow.otherSvc||0)+Number(oow.otherPart||0)-Number(oow.discount||0);
+        const sparesTot = (c.spares || []).reduce((s, sp) => s + (Number(sp.qty||1) * Number(sp.price||0)), 0);
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2.5 px-3"><b>${c.woNo}</b><div class="text-[10px] text-slate-400">${c.date}</div></td>
+            <td class="py-2.5 px-3"><b>${c.customerName}</b><div class="text-[10px] text-slate-500">${c.brand} ${c.product}</div></td>
+            <td class="py-2.5 px-3 font-semibold">${c.warranty}</td>
+            <td class="py-2.5 px-3 text-right font-bold">₹${formatINR(sparesTot)}</td>
+            <td class="py-2.5 px-3 text-right font-bold text-blue-800">₹${formatINR(iwTot)}</td>
+            <td class="py-2.5 px-3 text-right font-bold text-rose-800">₹${formatINR(oowTot)}</td>
+            <td class="py-2.5 px-3 text-center"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">${c.status}</span></td>
+            <td class="py-2.5 px-3 text-center">
+              <button type="button" data-settle-id="${c.id}" class="settle-edit-btn px-2.5 py-1 rounded-lg bg-[#0F1E4A] text-white text-[10px] font-bold">Edit Settlement</button>
+            </td>
+          </tr>
+        `;
+      }).join("") || `<tr><td colspan="8" class="py-6 text-center text-slate-400">No calls found.</td></tr>`;
+
+      document.querySelectorAll(".settle-edit-btn").forEach(b => {
+        b.addEventListener("click", () => openEditModal(b.dataset.settleId));
+      });
+    }
+
+    function renderTechsManage() {
+      const tbody = $("techs-manage-tbody");
+      if (!tbody) return;
+      tbody.innerHTML = technicians.map((t, idx) => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-2.5 px-4 font-bold text-slate-800">${t.name}</td>
+          <td class="py-2.5 px-4 font-mono text-slate-600">${t.phone || "—"}</td>
           <td class="py-2.5 px-4 text-center">
-            <button type="button" data-del-tech="${idx}" class="del-tech-btn px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold text-[11px]">Remove</button>
+            <button type="button" data-del-tech="${idx}" class="del-tech-btn px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-[10px] font-bold">Remove</button>
           </td>
         </tr>
       `).join("");
-      document.querySelectorAll(".del-tech-btn").forEach(btn => {
-        btn.addEventListener("click", () => {
-          const i = Number(btn.dataset.delTech);
+
+      document.querySelectorAll(".del-tech-btn").forEach(b => {
+        b.addEventListener("click", () => {
+          const i = Number(b.dataset.delTech);
           const removed = technicians.splice(i, 1);
           refreshTechDropdowns();
           saveCalls();
@@ -761,65 +929,61 @@
       });
     }
 
-    function sendDailyPayoutWA(techName, pool) {
-      const list = pool.filter(c => c.techName === techName);
-      const tObj = technicians.find(t => t.name === techName);
-      let grand = 0;
-      const lines = list.map((c, idx) => {
-        const p = c.techPayout || {};
-        const tot = p.result === "Not Attended" ? 0 : (Number(p.labor || 0) + Number(p.travel || 0) + Number(p.gas || 0) + Number(p.other || 0));
-        grand += tot;
-        return `${idx + 1}. *${c.woNo}* (${c.customerName}) - ${p.result || 'Pending'}: *₹${formatINR(tot)}* (L:${p.labor||0} T:${p.travel||0} G:${p.gas||0} O:${p.other||0})`;
+    function renderModalSpares() {
+      const box = $("m-spares-list");
+      if (!box) return;
+      box.innerHTML = modalSpares.map((sp, i) => `
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-xl border border-amber-200">
+          <input type="text" data-si="${i}" data-sf="code" value="${sp.code||""}" placeholder="Part Code" class="m-sp-inp sm:col-span-3 rounded border border-slate-300 px-2 py-1 text-xs" />
+          <input type="text" data-si="${i}" data-sf="desc" value="${sp.desc||""}" placeholder="Description" class="m-sp-inp sm:col-span-4 rounded border border-slate-300 px-2 py-1 text-xs" />
+          <input type="number" data-si="${i}" data-sf="qty" value="${sp.qty||1}" min="1" placeholder="Qty" class="m-sp-inp sm:col-span-1 rounded border border-slate-300 px-2 py-1 text-xs text-center" />
+          <input type="number" data-si="${i}" data-sf="price" value="${sp.price||0}" placeholder="₹ Price" class="m-sp-inp sm:col-span-3 rounded border border-slate-300 px-2 py-1 text-xs text-right" />
+          <button type="button" data-del-sp="${i}" class="m-sp-del sm:col-span-1 px-2 py-1 rounded bg-rose-100 text-rose-700 font-bold text-xs">✕</button>
+        </div>
+      `).join("");
+
+      document.querySelectorAll(".m-sp-inp").forEach(inp => {
+        inp.addEventListener("input", () => {
+          const idx = Number(inp.dataset.si);
+          const f = inp.dataset.sf;
+          modalSpares[idx][f] = (f === "qty" || f === "price") ? Number(inp.value || 0) : inp.value;
+        });
       });
-      const msg = [
-        `*SRI SAKTHI ELECTRONICS — DAILY CALL PAYOUT*`,
-        `Date: *${$("payout-date-filter").value}*`,
-        `Technician: *${techName}*`,
-        `--------------------------------`,
-        ...lines,
-        `--------------------------------`,
-        `*Total Daily Payout: ₹${formatINR(grand)}*`
-      ].join("\n");
-      const phone = (tObj?.phone || "").replace(/\D/g, "");
-      window.open(`https://wa.me/${phone.length === 10 ? "91" + phone : ""}?text=${encodeURIComponent(msg)}`, "_blank");
-    }
-
-    function renderSettlement() {
-      $("settlement-tbody").innerHTML = calls.map(c => {
-        const spareVal = (c.spares || []).reduce((s, x) => s + Number(x.qty || 0) * Number(x.price || 0), 0);
-        const iw = c.iw || {};
-        const iwTot = Number(iw.labor||0)+Number(iw.travel||0)+Number(iw.parts||0)+Number(iw.gas||0)+Number(iw.other||0);
-        const oow = c.oow || {};
-        const oowTot = Number(oow.amc||0)+Number(oow.labor||0)+Number(oow.part||0)+Number(oow.gas||0)+Number(oow.otherSvc||0)+Number(oow.otherPart||0)-Number(oow.discount||0);
-        return `
-          <tr class="hover:bg-slate-50">
-            <td class="py-2.5 px-3"><b>${c.woNo}</b><div class="text-[10px] text-slate-400">${c.date}</div></td>
-            <td class="py-2.5 px-3"><b>${c.customerName}</b><div class="text-[10px] text-slate-500">${c.product}</div></td>
-            <td class="py-2.5 px-3 font-semibold">${c.warranty}</td>
-            <td class="py-2.5 px-3 text-right font-bold">₹${formatINR(spareVal)}</td>
-            <td class="py-2.5 px-3 text-right font-bold text-blue-800">₹${formatINR(iwTot)}</td>
-            <td class="py-2.5 px-3 text-right font-bold text-rose-800">₹${formatINR(oowTot)}</td>
-            <td class="py-2.5 px-3 text-center">${c.status}</td>
-            <td class="py-2.5 px-3 text-center">
-              <button type="button" data-edit-id="${c.id}" class="settle-edit-btn px-2.5 py-1 rounded bg-[#0F1E4A] text-white text-[10px] font-bold">Edit</button>
-            </td>
-          </tr>
-        `;
-      }).join("") || `<tr><td colspan="8" class="py-6 text-center text-slate-400">No calls recorded yet.</td></tr>`;
-
-      document.querySelectorAll(".settle-edit-btn").forEach(b => {
-        b.addEventListener("click", () => openEditModal(b.dataset.editId));
+      document.querySelectorAll(".m-sp-del").forEach(b => {
+        b.addEventListener("click", () => {
+          modalSpares.splice(Number(b.dataset.delSp), 1);
+          renderModalSpares();
+        });
       });
     }
 
-    // Modal Logic
-    function openEditModal(id) {
-      const c = calls.find(x => x.id === id);
+    function updateModalTotals() {
+      const iwTot = Number($("m-iw-labor").value||0)+Number($("m-iw-travel").value||0)+Number($("m-iw-parts").value||0)+Number($("m-iw-gas").value||0)+Number($("m-iw-other").value||0);
+      $("m-iw-total-lbl").textContent = `Total: ₹${formatINR(iwTot)}`;
+      const oowTot = Number($("m-oow-amc").value||0)+Number($("m-oow-labor").value||0)+Number($("m-oow-part").value||0)+Number($("m-oow-gas").value||0)+Number($("m-oow-other-svc").value||0)+Number($("m-oow-other-part").value||0)-Number($("m-oow-discount").value||0);
+      $("m-oow-total-lbl").textContent = `Total: ₹${formatINR(oowTot)}`;
+    }
+
+    ["m-iw-labor","m-iw-travel","m-iw-parts","m-iw-gas","m-iw-other","m-oow-amc","m-oow-labor","m-oow-part","m-oow-gas","m-oow-other-svc","m-oow-other-part","m-oow-discount"].forEach(id => {
+      $(id)?.addEventListener("input", updateModalTotals);
+    });
+
+    $("m-add-spare-btn")?.addEventListener("click", () => {
+      modalSpares.push({ code: "", desc: "", qty: 1, price: 0 });
+      renderModalSpares();
+    });
+
+    $("close-modal-btn")?.addEventListener("click", () => {
+      $("edit-modal").classList.add("hidden");
+    });
+
+    function openEditModal(callId) {
+      const c = calls.find(x => x.id === callId);
       if (!c) return;
       $("m-call-id").value = c.id;
-      $("modal-title").textContent = `Update Call: ${c.customerName}`;
-      $("modal-subtitle").textContent = `${c.brand} ${c.product} • ${c.location} • ${c.mobile1}`;
-      $("m-wo").value = c.woNo;
+      $("modal-title").textContent = `Update Call — ${c.customerName}`;
+      $("modal-subtitle").textContent = `${c.woNo} • ${c.brand} ${c.product} • ${c.location} (${c.mobile1})`;
+      $("m-wo").value = c.woNo || "";
       $("m-tech").value = c.techName || "";
       $("m-feedback").value = c.feedback || "Set Call Back";
       $("m-status").value = c.status || "Pending";
@@ -831,71 +995,30 @@
       $("m-dop").value = c.dop || "";
       $("m-order-no").value = c.orderNo || "";
       $("m-part-status").value = c.partStatus || "Requested";
-
       modalSpares = JSON.parse(JSON.stringify(c.spares || []));
       renderModalSpares();
 
       const iw = c.iw || {};
-      $("m-iw-labor").value = iw.labor || "";
-      $("m-iw-travel").value = iw.travel || "";
-      $("m-iw-parts").value = iw.parts || "";
-      $("m-iw-gas").value = iw.gas || "";
-      $("m-iw-other").value = iw.other || "";
+      $("m-iw-labor").value = iw.labor || 0;
+      $("m-iw-travel").value = iw.travel || 0;
+      $("m-iw-parts").value = iw.parts || 0;
+      $("m-iw-gas").value = iw.gas || 0;
+      $("m-iw-other").value = iw.other || 0;
 
       const oow = c.oow || {};
-      $("m-oow-amc").value = oow.amc || "";
-      $("m-oow-labor").value = oow.labor || "";
-      $("m-oow-part").value = oow.part || "";
-      $("m-oow-gas").value = oow.gas || "";
-      $("m-oow-other-svc").value = oow.otherSvc || "";
-      $("m-oow-other-part").value = oow.otherPart || "";
-      $("m-oow-discount").value = oow.discount || "";
-
+      $("m-oow-amc").value = oow.amc || 0;
+      $("m-oow-labor").value = oow.labor || 0;
+      $("m-oow-part").value = oow.part || 0;
+      $("m-oow-gas").value = oow.gas || 0;
+      $("m-oow-other-svc").value = oow.otherSvc || 0;
+      $("m-oow-other-part").value = oow.otherPart || 0;
+      $("m-oow-discount").value = oow.discount || 0;
       updateModalTotals();
+
       $("edit-modal").classList.remove("hidden");
     }
 
-    function renderModalSpares() {
-      $("m-spares-list").innerHTML = modalSpares.map((s, idx) => `
-        <div class="grid grid-cols-12 gap-2 items-center">
-          <input type="text" data-si="${idx}" data-sf="code" value="${s.code || ''}" placeholder="Part Code" class="s-inp col-span-3 rounded border border-slate-300 px-2 py-1 bg-white" />
-          <input type="text" data-si="${idx}" data-sf="desc" value="${s.desc || ''}" placeholder="Description" class="s-inp col-span-4 rounded border border-slate-300 px-2 py-1 bg-white" />
-          <input type="number" data-si="${idx}" data-sf="qty" value="${s.qty || 1}" class="s-inp col-span-2 rounded border border-slate-300 px-2 py-1 bg-white text-center" />
-          <input type="number" data-si="${idx}" data-sf="price" value="${s.price || 0}" placeholder="Price ₹" class="s-inp col-span-2 rounded border border-slate-300 px-2 py-1 bg-white text-right" />
-          <button type="button" data-del-s="${idx}" class="del-s-btn col-span-1 text-rose-600 font-bold">✕</button>
-        </div>
-      `).join("");
-      document.querySelectorAll(".s-inp").forEach(inp => {
-        inp.addEventListener("input", () => {
-          modalSpares[inp.dataset.si][inp.dataset.sf] = inp.value;
-        });
-      });
-      document.querySelectorAll(".del-s-btn").forEach(btn => {
-        btn.addEventListener("click", () => {
-          modalSpares.splice(Number(btn.dataset.delS), 1);
-          renderModalSpares();
-        });
-      });
-    }
-
-    $("m-add-spare-btn").addEventListener("click", () => {
-      modalSpares.push({ code: "", desc: "", qty: 1, price: 0 });
-      renderModalSpares();
-    });
-
-    function updateModalTotals() {
-      const iwTot = ["m-iw-labor","m-iw-travel","m-iw-parts","m-iw-gas","m-iw-other"].reduce((s,id)=>s+Number($(id).value||0),0);
-      $("m-iw-total-lbl").textContent = `Total: ₹${formatINR(iwTot)}`;
-      const oowTot = ["m-oow-amc","m-oow-labor","m-oow-part","m-oow-gas","m-oow-other-svc","m-oow-other-part"].reduce((s,id)=>s+Number($(id).value||0),0) - Number($("m-oow-discount").value||0);
-      $("m-oow-total-lbl").textContent = `Total: ₹${formatINR(oowTot)}`;
-    }
-    ["m-iw-labor","m-iw-travel","m-iw-parts","m-iw-gas","m-iw-other","m-oow-amc","m-oow-labor","m-oow-part","m-oow-gas","m-oow-other-svc","m-oow-other-part","m-oow-discount"].forEach(id => {
-      $(id).addEventListener("input", updateModalTotals);
-    });
-
-    $("close-modal-btn").addEventListener("click", () => $("edit-modal").classList.add("hidden"));
-
-    $("m-save-btn").addEventListener("click", () => {
+    $("m-save-btn")?.addEventListener("click", () => {
       const id = $("m-call-id").value;
       const c = calls.find(x => x.id === id);
       if (!c) return;
@@ -933,16 +1056,25 @@
       showToast("✅ Call updated successfully!", "success");
     });
 
-    $("export-calls-csv").addEventListener("click", () => {
-      const headers = ["Date","WO No","Customer","Location","Mobile1","Brand","Product","Warranty","Service Type","Technician","Service Loc","Status","Feedback"];
-      const rows = calls.map(c => [c.date, c.woNo, c.customerName, c.location, c.mobile1, c.brand, c.product, c.warranty, c.serviceType, c.techName, c.serviceLoc, c.status, c.feedback]);
-      const csv = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","))].join("\n");
+    $("export-calls-csv")?.addEventListener("click", () => {
+      if (!calls.length) {
+        showToast("No calls to export!", "info");
+        return;
+      }
+      const headers = ["WO No","Date","Customer Name","Address","Location","Mobile1","Mobile2","Brand","Product","Warranty","Service Type","Technician","Service Location","Status","Feedback","CCO Remarks","Eng Remarks"];
+      const rows = calls.map(c => [
+        c.woNo, c.date, c.customerName, c.address, c.location, c.mobile1, c.mobile2,
+        c.brand, c.product, c.warranty, c.serviceType, c.techName || "", c.serviceLoc || "On-Site",
+        c.status, c.feedback, c.ccoRemarks || "", c.engRemarks || ""
+      ].map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","));
+      const csv = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows].join("\n");
       const a = document.createElement("a");
       a.href = encodeURI(csv);
       a.download = `SriSakthi_CRM_Calls_${todayISO()}.csv`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
+      showToast("✅ Exported calls CSV!", "success");
     });
 
     window.addEventListener("DOMContentLoaded", init);

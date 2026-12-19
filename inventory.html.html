@@ -51,6 +51,7 @@
         <button type="button" data-tab="defective" class="nav-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white hover:bg-white/10 transition">5. Defective & CN</button>
         <button type="button" data-tab="adjust" class="nav-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white hover:bg-white/10 transition">6. Adjustment</button>
         <button type="button" data-tab="reports" class="nav-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white hover:bg-white/10 transition">7. Reports</button>
+        <button type="button" data-tab="assets" class="nav-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white hover:bg-white/10 transition">🛠️ Tools & Uniforms</button>
         <button type="button" data-tab="master" class="nav-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white hover:bg-white/10 transition">⚙️ Master & Techs</button>
       </nav>
     </div>
@@ -206,7 +207,7 @@
             </button>
           </div>
           <input type="file" id="bulk-inward-input" accept=".xlsx,.xls,.csv" class="block w-full text-xs font-semibold text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-emerald-600 file:text-white hover:file:bg-emerald-700 cursor-pointer" />
-          <p class="text-[10px] text-slate-500">Supported columns: <code>Invoice No</code>, <code>Date</code> (YYYY-MM-DD), <code>Supplier</code>, <code>Brand</code>, <code>Order Type</code>, <code>Part Code</code>, <code>Part Desc</code>, <code>Qty</code>, <code>Rate</code>, <code>GST</code>, <code>Remarks</code></p>
+          <p class="text-[10px] text-slate-500">Supported columns: <code>Invoice No</code>, <code>Invoice Date</code>, <code>Supplier</code>, <code>Brand</code>, <code>Order Type</code>, <code>Part Code</code>, <code>Part Description</code>, <code>Qty</code>, <code>Product Group</code>, <code>Rate</code>, <code>With Tax</code>, <code>Remarks</code></p>
         </div>
       </div>
 
@@ -234,340 +235,99 @@
       </div>
     </section>
 
-    <!-- ==================== 2. CURRENT STOCK (FIFO & AGING) ==================== -->
-    <section id="view-stock" class="hidden space-y-5">
+    <!-- ==================== 8. COMPANY ASSETS / TOOLS & UNIFORMS ==================== -->
+    <section id="view-assets" class="hidden space-y-5">
       <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
-        <div class="px-5 py-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+        <div class="bg-gradient-to-r from-amber-700 to-[#0F1E4A] px-6 py-4 text-white flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 class="text-base font-extrabold text-[#0F1E4A]">Current Available Good Stock (Batch-wise FIFO)</h2>
-            <p class="text-xs text-slate-500">Defective stock is excluded. Aging is calculated from oldest remaining FIFO batch.</p>
+            <h2 class="text-lg font-extrabold">🛠️ Company Assets — Tools, Tool Bags & Uniforms</h2>
+            <p class="text-xs text-amber-200">Track items issued to technicians separately from Spare Parts stock (No-Due Clearance)</p>
           </div>
-          <div class="flex flex-wrap gap-2">
-            <input type="text" id="stock-search" placeholder="Search code, desc, group..." class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs w-52" />
-            <select id="stock-aging-filter" class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-bold bg-white">
-              <option value="ALL">All Stock</option>
-              <option value="45">🔴 45+ Days Only</option>
-              <option value="31">🟡 31–44 Days</option>
-              <option value="LOW">⚠️ Low / Zero Stock</option>
+          <span id="assets-active-badge" class="px-3 py-1 rounded-full bg-white/15 text-amber-300 text-xs font-extrabold">With Tech: 0</span>
+        </div>
+
+        <form id="asset-form" class="p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Technician Name *</label>
+            <select id="ast-tech" required class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Category *</label>
+            <select id="ast-category" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold">
+              <option value="Uniform">Uniform</option>
+              <option value="Tool Kit">Tool Kit / Bag</option>
+              <option value="Machine & Meter">Machine & Meter</option>
+              <option value="Safety Gear">Safety Gear</option>
+              <option value="SIM / ID Card">SIM / ID Card</option>
             </select>
           </div>
-        </div>
-        <div class="overflow-x-auto table-scroll">
-          <table class="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr class="bg-slate-100 text-slate-600 uppercase text-[10px]">
-                <th class="py-2.5 px-3">Part Code</th>
-                <th class="py-2.5 px-3">Group / Brand</th>
-                <th class="py-2.5 px-3">Description</th>
-                <th class="py-2.5 px-3 text-center">Available Qty</th>
-                <th class="py-2.5 px-3 text-right">Unit ₹</th>
-                <th class="py-2.5 px-3 text-right">Total Value ₹</th>
-                <th class="py-2.5 px-3 text-center">Oldest Batch</th>
-                <th class="py-2.5 px-3 text-center">Age (Days)</th>
-                <th class="py-2.5 px-3 text-center">Status</th>
-              </tr>
-            </thead>
-            <tbody id="stock-tbody" class="divide-y divide-slate-100"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== 3. PART ISSUE (BOTH METHODS) ==================== -->
-    <section id="view-issue" class="hidden space-y-5">
-      <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
-        <div class="bg-gradient-to-r from-blue-900 to-indigo-800 px-6 py-4 text-white flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 class="text-lg font-extrabold">3. Part Issue to Technician (FIFO Auto-Deduct)</h2>
-            <p class="text-xs text-blue-100">Supports both General Stock Issue and Customer Call-wise Issue</p>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Asset / Item Name *</label>
+            <input type="text" id="ast-item" required placeholder="e.g. Tool Bag, Uniform XL, Clamp Meter" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold" />
           </div>
-          <span id="next-issue-slip-badge" class="px-3 py-1 rounded-full bg-white/15 text-amber-300 text-xs font-extrabold">Slip: ISS-0001</span>
-        </div>
-
-        <form id="issue-form" class="p-5 sm:p-6 space-y-4">
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">Issue Method *</label>
-              <select id="iss-method" class="w-full rounded-xl border-2 border-amber-400 bg-amber-50/40 px-3 py-2 text-sm font-extrabold text-[#0F1E4A]">
-                <option value="General">Method 1: General Stock Issue</option>
-                <option value="CustomerCall">Method 2: Customer Call-wise Issue</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">Technician Name *</label>
-              <select id="iss-tech" required class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"></select>
-            </div>
-            <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">Issue Date *</label>
-              <input type="date" id="iss-date" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold" />
-            </div>
-            <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">Issued By</label>
-              <input type="text" id="iss-by" value="Store Admin" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold" />
-            </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Serial / Tag No</label>
+            <input type="text" id="ast-serial" placeholder="Optional serial or tag" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold" />
           </div>
-
-          <!-- Extra Fields for Customer Call-wise Issue -->
-          <div id="iss-cust-fields" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-4 bg-blue-50 p-4 rounded-2xl border border-blue-200">
-            <div>
-              <label class="block text-xs font-bold text-blue-900 mb-1">Customer Mobile (10 Digits) *</label>
-              <input type="text" id="iss-cust-mob" maxlength="10" placeholder="9876543210" class="w-full rounded-xl border border-blue-300 bg-white px-3 py-2 text-sm font-bold" />
-            </div>
-            <div>
-              <label class="block text-xs font-bold text-blue-900 mb-1">Customer Name</label>
-              <input type="text" id="iss-cust-name" placeholder="Customer name" class="w-full rounded-xl border border-blue-300 bg-white px-3 py-2 text-sm font-semibold" />
-            </div>
-            <div>
-              <label class="block text-xs font-bold text-blue-900 mb-1">Service Call / Work Order #</label>
-              <input type="text" id="iss-wo-no" placeholder="WO-XXXX" class="w-full rounded-xl border border-blue-300 bg-white px-3 py-2 text-sm font-bold" />
-            </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Issued Date *</label>
+            <input type="date" id="ast-date" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold" />
           </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
-            <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">Part Code *</label>
-              <input type="text" id="iss-part-code" list="part-codes-datalist" required placeholder="Search Part Code..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-extrabold" />
-            </div>
-            <div class="sm:col-span-2">
-              <label class="block text-xs font-bold text-slate-600 mb-1">Description <span id="iss-avail-lbl" class="text-emerald-700 font-extrabold"></span></label>
-              <input type="text" id="iss-part-desc" readonly class="w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-sm font-semibold" />
-            </div>
-            <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">Issue Qty *</label>
-              <input type="number" id="iss-qty" min="1" value="1" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-extrabold" />
-            </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Qty *</label>
+            <input type="number" id="ast-qty" min="1" value="1" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-extrabold" />
           </div>
-
-          <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
-            <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-              <input type="checkbox" id="iss-ack" checked class="w-4 h-4 accent-[#0F1E4A]" />
-              Technician Acknowledged Receipt of Part
-            </label>
-            <button type="submit" class="px-6 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-extrabold text-sm shadow-md">
-              → Issue Part to Technician
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Value / Deposit (₹)</label>
+            <input type="number" id="ast-value" min="0" value="0" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Condition</label>
+            <select id="ast-condition" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold">
+              <option value="New">New</option>
+              <option value="Good (Used)">Good (Used)</option>
+              <option value="Damaged">Damaged</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2 lg:col-span-3">
+            <label class="block text-xs font-bold text-slate-600 mb-1">Remarks</label>
+            <input type="text" id="ast-remarks" placeholder="e.g. Size L, old uniform replaced..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium" />
+          </div>
+          <div class="flex items-end">
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-[#0F1E4A] hover:bg-[#1e3a8a] text-white font-extrabold text-sm shadow-md">
+              + Issue Asset
             </button>
           </div>
         </form>
       </div>
 
-      <!-- Active Technician Stock Table -->
       <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
         <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
-          <h3 class="text-sm font-extrabold text-[#0F1E4A]">Active Technician Hand-in-Stock</h3>
-          <div id="tech-wa-bar" class="flex flex-wrap gap-1.5"></div>
+          <h3 class="text-sm font-extrabold text-[#0F1E4A]">Technician Assets Register</h3>
+          <input type="text" id="asset-search" placeholder="Search tech, item, serial..." class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs w-52" />
         </div>
         <div class="overflow-x-auto table-scroll">
-          <table class="w-full text-left border-collapse text-xs">
+          <table class="w-full text-left border-collapse text-xs min-w-[900px]">
             <thead>
               <tr class="bg-slate-100 text-slate-600 uppercase text-[10px]">
-                <th class="py-2.5 px-3">Slip # / Date</th>
-                <th class="py-2.5 px-3">Method / Call #</th>
+                <th class="py-2.5 px-3">Issue ID / Date</th>
                 <th class="py-2.5 px-3">Technician</th>
-                <th class="py-2.5 px-3">Part Code & Desc</th>
-                <th class="py-2.5 px-3 text-center">Issued</th>
-                <th class="py-2.5 px-3 text-center">Balance</th>
-                <th class="py-2.5 px-3 text-center">Age</th>
+                <th class="py-2.5 px-3">Category / Item</th>
+                <th class="py-2.5 px-3">Serial / Tag</th>
+                <th class="py-2.5 px-3 text-center">Qty</th>
+                <th class="py-2.5 px-3 text-right">Value ₹</th>
+                <th class="py-2.5 px-3">Status</th>
+                <th class="py-2.5 px-3">Remarks</th>
+                <th class="py-2.5 px-3 text-center">Action</th>
               </tr>
             </thead>
-            <tbody id="issue-tbody" class="divide-y divide-slate-100"></tbody>
+            <tbody id="assets-tbody" class="divide-y divide-slate-100"></tbody>
           </table>
         </div>
       </div>
     </section>
 
-    <!-- ==================== 4. PART RETURN (3 TYPES) ==================== -->
-    <section id="view-return" class="hidden space-y-5">
-      <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
-        <div class="bg-gradient-to-r from-teal-700 to-emerald-700 px-6 py-4 text-white">
-          <h2 class="text-lg font-extrabold">4. Part Return Management (Good / Defective / Used)</h2>
-          <p class="text-xs text-emerald-100">Good → Adds to Store Stock | Defective → Audit & CN Workflow | Used → Consumed History</p>
-        </div>
-
-        <form id="return-form" class="p-5 sm:p-6 space-y-4">
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">1. Technician Name *</label>
-              <select id="ret-tech" required class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"></select>
-            </div>
-            <div class="sm:col-span-2">
-              <label class="block text-xs font-bold text-slate-600 mb-1">2. Select Issued Part *</label>
-              <select id="ret-issue-select" required class="w-full rounded-xl border-2 border-amber-400 bg-amber-50/40 px-3 py-2 text-sm font-bold text-[#0F1E4A]">
-                <option value="">-- First select Technician --</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">Return Date *</label>
-              <input type="date" id="ret-date" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold" />
-            </div>
-            <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">Return Qty *</label>
-              <input type="number" id="ret-qty" min="1" value="1" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-extrabold" />
-            </div>
-            <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">Return Type *</label>
-              <select id="ret-type" required class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-extrabold">
-                <option value="Good">✅ Good / Unused (→ Back to Store)</option>
-                <option value="Defective">⚠️ Defective (→ Audit & CN Tracking)</option>
-                <option value="Used">🔧 Used / Consumed (→ Customer Call)</option>
-              </select>
-            </div>
-          </div>
-
-          <div id="ret-extra-fields" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-4 bg-rose-50/70 p-4 rounded-2xl border border-rose-200">
-            <div>
-              <label class="block text-xs font-bold text-rose-900 mb-1">Customer Mobile</label>
-              <input type="text" id="ret-cust-mob" maxlength="10" placeholder="9876543210" class="w-full rounded-xl border border-rose-300 bg-white px-3 py-2 text-sm font-bold" />
-            </div>
-            <div>
-              <label class="block text-xs font-bold text-rose-900 mb-1">Service Call / SR #</label>
-              <input type="text" id="ret-sr-no" placeholder="SR / Call Number" class="w-full rounded-xl border border-rose-300 bg-white px-3 py-2 text-sm font-bold" />
-            </div>
-            <div>
-              <label class="block text-xs font-bold text-rose-900 mb-1">Warranty Type</label>
-              <select id="ret-warranty" class="w-full rounded-xl border border-rose-300 bg-white px-3 py-2 text-sm font-bold">
-                <option value="In Warranty">In Warranty</option>
-                <option value="Out of Warranty">Out of Warranty</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-4 gap-4 items-end">
-            <div class="sm:col-span-3">
-              <label class="block text-xs font-bold text-slate-600 mb-1">Remarks</label>
-              <input type="text" id="ret-remarks" placeholder="Return notes..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium" />
-            </div>
-            <button type="submit" class="w-full py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-extrabold text-sm shadow-md">Submit Return</button>
-          </div>
-        </form>
-      </div>
-    </section>
-
-    <!-- ==================== 5. DEFECTIVE & CREDIT NOTE TRACKING (17-STAGE) ==================== -->
-    <section id="view-defective" class="hidden space-y-5">
-      <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
-        <div class="bg-gradient-to-r from-indigo-900 to-purple-800 px-6 py-4 text-white flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="text-lg font-extrabold">5. Defective & Credit Note Tracking (17-Stage Workflow)</h2>
-            <p class="text-xs text-indigo-100">From Defective Part Received → DPR → Dispatch → Credit Note Adjusted → Closed</p>
-          </div>
-          <span id="def-count-badge" class="px-3 py-1 rounded-full bg-white/20 text-xs font-bold">0 items</span>
-        </div>
-        <div class="overflow-x-auto table-scroll">
-          <table class="w-full text-left border-collapse text-[11px] min-w-[1300px]">
-            <thead>
-              <tr class="bg-[#0F1E4A] text-white uppercase text-[10px]">
-                <th class="py-2.5 px-2">ID / Date</th>
-                <th class="py-2.5 px-2">Tech / Part</th>
-                <th class="py-2.5 px-2 text-center">Qty</th>
-                <th class="py-2.5 px-2 text-right">Value ₹</th>
-                <th class="py-2.5 px-2">SR #</th>
-                <th class="py-2.5 px-2">DPR # / Date</th>
-                <th class="py-2.5 px-2">Box / Courier</th>
-                <th class="py-2.5 px-2">CN # / Date</th>
-                <th class="py-2.5 px-2 text-right">Credit ₹</th>
-                <th class="py-2.5 px-2">Current Status</th>
-                <th class="py-2.5 px-2 text-center">Save</th>
-              </tr>
-            </thead>
-            <tbody id="defective-tbody" class="divide-y divide-slate-200"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== 6. STOCK ADJUSTMENT ==================== -->
-    <section id="view-adjust" class="hidden space-y-5">
-      <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
-        <div class="bg-[#0F1E4A] px-6 py-4 text-white">
-          <h2 class="text-lg font-extrabold">6. Stock Adjustment (Physical Verification & Corrections)</h2>
-          <p class="text-xs text-blue-200">Never deletes old history — records adjustment reason & audit trail</p>
-        </div>
-        <form id="adjust-form" class="p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">Adjustment Type *</label>
-            <select id="adj-type" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold">
-              <option value="Opening Stock Entry">Opening Stock Entry</option>
-              <option value="Stock Increase">Stock Increase</option>
-              <option value="Stock Decrease">Stock Decrease</option>
-              <option value="Physical Stock Correction">Physical Stock Correction</option>
-              <option value="Damaged Stock Adjustment">Damaged Stock Adjustment</option>
-              <option value="Missing Stock Adjustment">Missing Stock Adjustment</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">Part Code *</label>
-            <input type="text" id="adj-part-code" list="part-codes-datalist" required placeholder="Search Part Code..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-extrabold" />
-          </div>
-          <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">System Qty (Auto)</label>
-            <input type="number" id="adj-sys-qty" readonly class="w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-sm font-bold" />
-          </div>
-          <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">New Physical Qty *</label>
-            <input type="number" id="adj-phys-qty" min="0" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-extrabold" />
-          </div>
-          <div class="sm:col-span-2 lg:col-span-3">
-            <label class="block text-xs font-bold text-slate-600 mb-1">Reason / Remarks *</label>
-            <input type="text" id="adj-reason" required placeholder="Explain physical stock difference..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium" />
-          </div>
-          <div class="flex items-end">
-            <button type="submit" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-sm">Save Adjustment</button>
-          </div>
-        </form>
-      </div>
-      <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
-        <div class="px-5 py-3 border-b bg-slate-50 font-extrabold text-sm text-[#0F1E4A]">Adjustment Audit History</div>
-        <div class="overflow-x-auto table-scroll">
-          <table class="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr class="bg-slate-100 text-slate-600 uppercase text-[10px]">
-                <th class="py-2 px-3">Date / Adj #</th>
-                <th class="py-2 px-3">Type</th>
-                <th class="py-2 px-3">Part Code</th>
-                <th class="py-2 px-3 text-center">System → Physical (Diff)</th>
-                <th class="py-2 px-3">Reason</th>
-              </tr>
-            </thead>
-            <tbody id="adjust-tbody" class="divide-y divide-slate-100"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== 7. REPORTS ==================== -->
-    <section id="view-reports" class="hidden space-y-5">
-      <div class="bg-white rounded-3xl shadow-sm border border-slate-200 p-6 space-y-4">
-        <h2 class="text-lg font-extrabold text-[#0F1E4A]">7. Inventory Reports (Excel / CSV Export)</h2>
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          <button type="button" onclick="window.exportReport('stock')" class="p-4 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-emerald-50 text-left transition">
-            <b class="text-sm text-[#0F1E4A]">📥 Current Store Stock & Valuation</b>
-            <p class="text-[11px] text-slate-500 mt-1">FIFO aging days, available qty & total value</p>
-          </button>
-          <button type="button" onclick="window.exportReport('tech')" class="p-4 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-blue-50 text-left transition">
-            <b class="text-sm text-[#0F1E4A]">📥 Technician Stock Report</b>
-            <p class="text-[11px] text-slate-500 mt-1">Issued, balance & aging days per technician</p>
-          </button>
-          <button type="button" onclick="window.exportReport('defective')" class="p-4 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-amber-50 text-left transition">
-            <b class="text-sm text-[#0F1E4A]">📥 Defective & Credit Note Report</b>
-            <p class="text-[11px] text-slate-500 mt-1">SR, DPR, courier, CN status & credit amounts</p>
-          </button>
-          <button type="button" onclick="window.exportReport('purchase')" class="p-4 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-indigo-50 text-left transition">
-            <b class="text-sm text-[#0F1E4A]">📥 Purchase / Inward Report</b>
-            <p class="text-[11px] text-slate-500 mt-1">Supplier invoices, GST & line items</p>
-          </button>
-          <button type="button" onclick="window.exportReport('returns')" class="p-4 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-teal-50 text-left transition">
-            <b class="text-sm text-[#0F1E4A]">📥 Part Return History</b>
-            <p class="text-[11px] text-slate-500 mt-1">Good, Defective & Used/Consumed returns</p>
-          </button>
-          <button type="button" onclick="window.exportReport('adjust')" class="p-4 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-rose-50 text-left transition">
-            <b class="text-sm text-[#0F1E4A]">📥 Stock Adjustment Report</b>
-            <p class="text-[11px] text-slate-500 mt-1">Complete audit trail of stock corrections</p>
-          </button>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== 8. MASTER LIST & TECHNICIANS ==================== -->
+    <!-- ==================== 9. MASTER LIST & TECHNICIANS ==================== -->
     <section id="view-master" class="hidden space-y-5">
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <!-- Part Master Import -->
@@ -648,7 +408,8 @@
       issues: [],            // [{id, slipNo, method, techName, date, issuedBy, custMob, custName, woNo, partCode, partDesc, qty, returnedQty, ack, unitCost}]
       returns: [],           // [{id, date, techName, issueId, partCode, partDesc, qty, type, custMob, srNo, warranty, remarks}]
       defectiveItems: [],    // [{id, date, techName, partCode, partDesc, qty, value, srNo, dprNo, dprDate, boxNo, courier, cnNo, cnDate, creditAmt, status}]
-      adjustments: []        // [{id, date, type, partCode, sysQty, physQty, diff, reason}]
+      adjustments: [],       // [{id, date, type, partCode, sysQty, physQty, diff, reason}]
+      assets: []             // [{id, date, techName, category, item, serial, qty, value, condition, status, returnDate, remarks}]
     };
 
     const $ = (id) => document.getElementById(id);
@@ -807,9 +568,9 @@
 
     // ==================== BULK INWARD IMPORT (EXCEL / CSV) ====================
     $("download-inward-sample-btn")?.addEventListener("click", () => {
-      const headers = ["Invoice No", "Date", "Supplier", "Brand", "Order Type", "Part Code", "Part Desc", "Qty", "Rate", "GST", "Remarks"];
-      const sample1 = ["OPEN-001", todayISO(), "Haier", "Haier", "Sale Order", "P001", "TV Main Board", "2", "2000", "18", "Opening Stock"];
-      const sample2 = ["OPEN-001", todayISO(), "Haier", "Haier", "Sale Order", "P002", "AC PCB Board", "3", "1500", "18", "Opening Stock"];
+      const headers = ["Invoice No", "Invoice Date", "Supplier", "Brand", "Order Type", "Part Code", "Part Description", "Qty", "Product Group", "Rate", "With Tax", "Remarks"];
+      const sample1 = ["OPEN-001", todayISO(), "Haier", "Haier", "Sale Order", "P001", "TV Main Board", "2", "TV", "2000", "18", "Opening Stock"];
+      const sample2 = ["OPEN-001", todayISO(), "Haier", "Haier", "Sale Order", "P002", "AC PCB Board", "3", "AC", "1500", "18", "Opening Stock"];
       const csv = "data:text/csv;charset=utf-8," + [headers.join(","), sample1.join(","), sample2.join(",")].join("\n");
       const a = document.createElement("a");
       a.href = encodeURI(csv);
@@ -848,14 +609,16 @@
             if (!code || qty <= 0) return;
 
             const mp = findMaster(code);
-            const invNo = get(["invoice", "inv no", "inv"]) || `BULK-${todayISO()}`;
-            const date = get(["date"]) || todayISO();
+            const invNo = get(["invoice no", "invoice", "inv no", "inv"]) || `BULK-${todayISO()}`;
+            const date = get(["invoice date", "date"]) || todayISO();
             const supplier = get(["supplier", "vendor"]) || "Haier";
             const brand = get(["brand", "company"]) || mp?.brand || "Haier";
             const orderType = get(["order type", "type"]) || "Opening Stock";
-            const desc = get(["desc", "name"]) || mp?.desc || code;
+            const desc = get(["part description", "desc", "name"]) || mp?.desc || code;
+            const prodGroup = get(["product group", "group", "product"]) || mp?.group || "Others";
             const rate = parseFloat(get(["rate", "price", "cost"]).replace(/[^0-9.]/g, "")) || mp?.price || 0;
-            const gst = Number(get(["gst"])) || 0;
+            const taxVal = parseFloat(get(["with tax", "tax", "gst"]).replace(/[^0-9.]/g, "")) || 0;
+            const gst = taxVal > 0 && taxVal <= 100 ? taxVal : 0;
             const remarks = get(["remarks", "note"]) || "Bulk Import";
 
             if (!grouped.has(invNo)) {
@@ -867,17 +630,18 @@
               });
             }
             const inv = grouped.get(invNo);
-            inv.items.push({ code, desc, qty, rate });
+            inv.items.push({ code, desc, qty, rate, prodGroup });
             const lineSub = qty * rate;
+            const lineTax = taxVal > 100 ? Math.max(0, taxVal - lineSub) : (lineSub * gst) / 100;
             inv.subtotal += lineSub;
-            inv.gstAmt += (lineSub * gst) / 100;
+            inv.gstAmt += lineTax;
             inv.grandTotal = inv.subtotal + inv.gstAmt;
 
             state.stockBatches.push({
               id: `BAT_BULK_${now}_${idx}`,
               partCode: code,
               partDesc: desc,
-              prodGroup: mp?.group || "Others",
+              prodGroup,
               brand,
               inwardDate: date,
               invNo,
@@ -1250,87 +1014,87 @@
           <td class="py-2 px-3">${a.reason}</td>
         </tr>
       `).join("") || `<tr><td colspan="5" class="py-6 text-center text-slate-400">No adjustments yet.</td></tr>`;
+
+      // Assets (Tools & Uniforms)
+      const astT = $("ast-tech");
+      if (astT) {
+        const av = astT.value;
+        astT.innerHTML = `<option value="">-- Select Tech --</option>`;
+        state.technicians.forEach(t => astT.add(new Option(t.name, t.name)));
+        astT.value = av;
+      }
+      const aq = ($("asset-search")?.value || "").toLowerCase();
+      const assetsList = (state.assets || []).filter(a =>
+        !aq || a.techName.toLowerCase().includes(aq) || a.item.toLowerCase().includes(aq) || (a.serial || "").toLowerCase().includes(aq)
+      );
+      if ($("assets-active-badge")) {
+        $("assets-active-badge").textContent = `With Tech: ${(state.assets || []).filter(a => a.status === "With Technician").length}`;
+      }
+      if ($("assets-tbody")) {
+        $("assets-tbody").innerHTML = assetsList.map(a => `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2 px-3"><b>${a.id}</b><div class="text-[10px] text-slate-400">${a.date}</div></td>
+            <td class="py-2 px-3 font-bold">${a.techName}</td>
+            <td class="py-2 px-3"><b>${a.item}</b><div class="text-[10px] text-blue-700">${a.category} • ${a.condition}</div></td>
+            <td class="py-2 px-3 font-mono">${a.serial || "-"}</td>
+            <td class="py-2 px-3 text-center font-extrabold">${a.qty}</td>
+            <td class="py-2 px-3 text-right font-bold">₹${fmt(a.value)}</td>
+            <td class="py-2 px-3">
+              <select data-ast-id="${a.id}" class="ast-status-sel rounded-lg border border-slate-300 px-2 py-1 text-[10px] font-bold bg-white">
+                <option value="With Technician" ${a.status==="With Technician"?"selected":""}>With Technician</option>
+                <option value="Returned" ${a.status==="Returned"?"selected":""}>Returned</option>
+                <option value="Damaged" ${a.status==="Damaged"?"selected":""}>Damaged</option>
+                <option value="Lost" ${a.status==="Lost"?"selected":""}>Lost</option>
+              </select>
+            </td>
+            <td class="py-2 px-3 text-slate-500">${a.remarks || "-"}</td>
+            <td class="py-2 px-3 text-center">
+              <button type="button" data-ast-del="${a.id}" class="ast-del-btn px-2 py-1 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">Delete</button>
+            </td>
+          </tr>
+        `).join("") || `<tr><td colspan="9" class="py-6 text-center text-slate-400">No company assets issued yet.</td></tr>`;
+
+        document.querySelectorAll(".ast-status-sel").forEach(sel => sel.addEventListener("change", () => {
+          const item = (state.assets || []).find(x => x.id === sel.dataset.astId);
+          if (item) {
+            item.status = sel.value;
+            if (sel.value === "Returned") item.returnDate = todayISO();
+            saveState();
+            toast(`✅ Asset marked as ${sel.value}`, "success");
+          }
+        }));
+        document.querySelectorAll(".ast-del-btn").forEach(btn => btn.addEventListener("click", () => {
+          state.assets = (state.assets || []).filter(x => x.id !== btn.dataset.astDel);
+          saveState();
+          toast("Asset entry removed.", "info");
+        }));
+      }
     }
 
-    // Export Reports
-    window.exportReport = (kind) => {
-      let name = "", headers = [], rows = [];
-      if (kind === "stock") {
-        name = "Store_Stock_Report.csv";
-        headers = ["Part Code","Desc","Group","Brand","Inward Date","Qty Remaining","Unit Cost","Value"];
-        rows = state.stockBatches.filter(b=>b.qtyRemaining>0).map(b=>[b.partCode,b.partDesc,b.prodGroup,b.brand,b.inwardDate,b.qtyRemaining,b.unitCost,b.qtyRemaining*b.unitCost]);
-      } else if (kind === "tech") {
-        name = "Technician_Stock_Report.csv";
-        headers = ["Slip No","Date","Method","Tech","Part Code","Desc","Issued","Returned","Balance"];
-        rows = state.issues.map(i=>[i.slipNo,i.date,i.method,i.techName,i.partCode,i.partDesc,i.qty,i.returnedQty||0,i.qty-(i.returnedQty||0)]);
-      } else if (kind === "defective") {
-        name = "Defective_CN_Report.csv";
-        headers = ["Date","Tech","Part Code","Qty","Value","SR No","DPR No","Box","Courier","CN No","Credit Amt","Status"];
-        rows = state.defectiveItems.map(d=>[d.date,d.techName,d.partCode,d.qty,d.value,d.srNo,d.dprNo,d.boxNo,d.courier,d.cnNo,d.creditAmt,d.status]);
-      } else if (kind === "purchase") {
-        name = "Purchase_Invoices_Report.csv";
-        headers = ["Inv No","Date","Supplier","Brand","Order Type","Subtotal","GST","Grand Total"];
-        rows = state.purchaseInvoices.map(p=>[p.invNo,p.date,p.supplier,p.brand,p.orderType,p.subtotal,p.gstAmt,p.grandTotal]);
-      } else if (kind === "returns") {
-        name = "Part_Returns_Report.csv";
-        headers = ["Date","Tech","Slip","Part Code","Qty","Type","Cust Mobile","SR No","Warranty"];
-        rows = state.returns.map(r=>[r.date,r.techName,r.issueId,r.partCode,r.qty,r.type,r.custMob,r.srNo,r.warranty]);
-      } else if (kind === "adjust") {
-        name = "Stock_Adjustments_Report.csv";
-        headers = ["Adj No","Date","Type","Part Code","System Qty","Physical Qty","Diff","Reason"];
-        rows = state.adjustments.map(a=>[a.id,a.date,a.type,a.partCode,a.sysQty,a.physQty,a.diff,a.reason]);
-      }
-      const csv = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map(r => r.map(v => `"${String(v??"").replace(/"/g,'""')}"`).join(","))].join("\n");
-      const a = document.createElement("a"); a.href = encodeURI(csv); a.download = name; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      toast(`✅ Downloaded ${name}`, "success");
-    };
-
-    // Nav tabs
-    document.querySelectorAll(".nav-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const target = btn.dataset.tab;
-        document.querySelectorAll(".nav-btn").forEach(b => { b.classList.remove("tab-active"); b.classList.add("text-white"); });
-        btn.classList.add("tab-active"); btn.classList.remove("text-white");
-        ["dashboard","inward","stock","issue","return","defective","adjust","reports","master"].forEach(v => {
-          $(`view-${v}`).classList.toggle("hidden", v !== target);
-        });
-      });
+    $("asset-form")?.addEventListener("submit", e => {
+      e.preventDefault();
+      state.assets = state.assets || [];
+      const newAsset = {
+        id: "AST-" + String(state.assets.length + 1).padStart(4, "0"),
+        date: $("ast-date").value || todayISO(),
+        techName: $("ast-tech").value,
+        category: $("ast-category").value,
+        item: $("ast-item").value.trim(),
+        serial: $("ast-serial").value.trim(),
+        qty: Number($("ast-qty").value || 1),
+        value: Number($("ast-value").value || 0),
+        condition: $("ast-condition").value,
+        status: "With Technician",
+        returnDate: "",
+        remarks: $("ast-remarks").value.trim()
+      };
+      state.assets.unshift(newAsset);
+      $("ast-item").value = "";
+      $("ast-serial").value = "";
+      $("ast-qty").value = 1;
+      $("ast-value").value = 0;
+      $("ast-remarks").value = "";
+      saveState();
+      toast(`✅ Issued ${newAsset.item} to ${newAsset.techName}!`, "success");
     });
-
-    $("stock-search")?.addEventListener("input", renderAll);
-    $("stock-aging-filter")?.addEventListener("change", renderAll);
-
-    // Init
-    window.addEventListener("DOMContentLoaded", async () => {
-      $("pur-date").value = todayISO();
-      $("iss-date").value = todayISO();
-      $("ret-date").value = todayISO();
-      addPurRow();
-      try {
-        const raw = localStorage.getItem("srisakthi_inv_v2");
-        if (raw) state = { ...state, ...JSON.parse(raw) };
-      } catch (e) {}
-      renderAll();
-
-      try {
-        const app = initializeApp(FIREBASE_CONFIG);
-        const auth = getAuth(app);
-        const db = getFirestore(app);
-        await signInAnonymously(auth);
-        storeDocRef = doc(db, "artifacts", appId, "public", "data", "inventory", "storeStateV2");
-        $("cloud-badge").textContent = "🟢 Live Cloud Synced";
-        $("cloud-badge").className = "font-semibold text-emerald-300";
-        onSnapshot(storeDocRef, snap => {
-          if (snap.exists()) {
-            const d = snap.data();
-            state = { ...state, ...d };
-            renderAll();
-          }
-        });
-      } catch (e) {
-        $("cloud-badge").textContent = "🟠 Local Mode";
-      }
-    });
-  </script>
-</body>
-</html>
+    $("asset-search")?.addEventListener("input", renderAll);

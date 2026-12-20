@@ -1,0 +1,12 @@
+{
+  "name": "sri-sakthi-stores-v3",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check src/firebase/config.js"
+  },
+  "dependencies": {
+    "firebase": "12.17.1"
+  }
+}

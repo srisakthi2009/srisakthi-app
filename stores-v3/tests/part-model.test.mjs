@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeSku, validatePart } from '../src/services/part-model.mjs';
+const sample = { sku:' test-001 ', name:'Demo spare', brand:'Haier', category:'Washing machine', location:'R1', minStock:2 };
+test('normalizes ASCII case and outer spaces', () => assert.equal(normalizeSku(sample.sku),'TEST-001'));
+test('preserves leading zeroes', () => assert.equal(normalizeSku('00012'),'00012'));
+test('same normalized SKU yields same document key', () => assert.equal(normalizeSku('abc-1'),normalizeSku(' ABC-1 ')));
+test('rejects unsafe or ambiguous codes', () => { for (const v of ['','a/b','a b','__id__','ß','x'.repeat(65),123]) assert.throws(()=>normalizeSku(v)); });
+test('accepts Tamil description and optional rack', () => assert.equal(validatePart({...sample,name:'டெஸ்ட் பாகம்',location:''}).name,'டெஸ்ட் பாகம்'));
+test('rejects invalid min stock', () => { for(const v of [-1,1.1,NaN,Infinity,'2',1000001]) assert.throws(()=>validatePart({...sample,minStock:v})); });
+test('accepts zero minimum', () => assert.equal(validatePart({...sample,minStock:0}).minStock,0));
+test('rejects empty or multiline description', () => { for(const v of ['  ','a\nb']) assert.throws(()=>validatePart({...sample,name:v})); });
+test('rejects overlong fields', () => assert.throws(()=>validatePart({...sample,brand:'x'.repeat(81)})));
+test('excludes arbitrary stock and access fields', () => { const d=validatePart({...sample,active:false,availableQty:100,role:'admin'}); assert.equal(d.active,true); assert.equal('availableQty' in d,false); assert.equal('role' in d,false); });

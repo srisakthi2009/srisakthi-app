@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {validateSupplier,supplierDocumentId,receiptDocumentId,validateReceipt,validateReceiptLine} from '../src/services/purchase-model.mjs';
+test('supplier normalization',()=>assert.deepEqual(validateSupplier({code:' s-01 ',name:' Demo Supplier ',phone:'+91 1234567890'}),{code:'S-01',name:'Demo Supplier',phone:'+91 1234567890',address:'',active:true}));
+test('supplier distinct document keys',()=>assert.equal(supplierDocumentId('abc_01'),'S_ABC_01'));
+for(const code of ['', 'A/B','A~B','A B','A'.repeat(33)])test('reject supplier code '+code,()=>assert.throws(()=>supplierDocumentId(code)));
+test('reject missing supplier name',()=>assert.throws(()=>validateSupplier({code:'A',name:' '})));
+test('reject invalid phone',()=>assert.throws(()=>validateSupplier({code:'A',name:'Demo',phone:'abc'})));
+test('invoice numbers retain zeros and slash uniqueness',()=>{assert.equal(receiptDocumentId('A','INV/0001'),'R_S_A~INV%2F0001');assert.notEqual(receiptDocumentId('A','INV/0001'),receiptDocumentId('A','INV%2F0001'));assert.notEqual(receiptDocumentId('A','INV/0001'),receiptDocumentId('B','INV/0001'))});
+test('invoice date validates calendar',()=>assert.equal(validateReceipt({supplierCode:'A',invoiceNo:'inv/01',invoiceDate:'2024-02-29'}).invoiceDate.toISOString(),'2024-02-29T00:00:00.000Z'));
+for(const date of ['2025-02-29','2024-13-01','1999-12-31','2024-1-1'])test('reject date '+date,()=>assert.throws(()=>validateReceipt({supplierCode:'A',invoiceNo:'I',invoiceDate:date})));
+test('receipt stays draft',()=>assert.equal(validateReceipt({supplierCode:'A',invoiceNo:'I',invoiceDate:'2024-01-01'}).status,'draft'));
+test('line uses integer paise and unique part key',()=>assert.deepEqual(validateReceiptLine({sku:'ha/0001',qty:3,unitCostPaise:19999}),{partId:'P_HA%2F0001',sku:'HA/0001',qty:3,unitCostPaise:19999,lineTotalPaise:59997}));
+for(const qty of [0,-1,1.1,'1',1000001])test('reject qty '+qty,()=>assert.throws(()=>validateReceiptLine({sku:'A',qty,unitCostPaise:10})));
+for(const unitCostPaise of [-1,1.1,'100',100000001])test('reject cost '+unitCostPaise,()=>assert.throws(()=>validateReceiptLine({sku:'A',qty:1,unitCostPaise})));

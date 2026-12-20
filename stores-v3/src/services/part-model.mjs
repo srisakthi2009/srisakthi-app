@@ -3,9 +3,13 @@ export const MAX_MIN_STOCK = 1000000;
 export function normalizeSku(value) {
   if (typeof value !== 'string') throw new Error('Part code must be text.');
   const raw = value.trim();
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(raw))
-    throw new Error('Use 1–64 letters, digits, dots, underscores or hyphens in the part code.');
+  if (!/^[!-~](?:[ -~]{0,62}[!-~])?$/.test(raw))
+    throw new Error('Use 1–64 printable ASCII characters (letters, numbers, slash or other symbols) in the part code.');
   return raw.toUpperCase();
+}
+// Prefix avoids reserved Firestore IDs; encode percent before slash to avoid collisions.
+export function partDocumentId(value) {
+  return 'P_' + normalizeSku(value).replaceAll('%', '%25').replaceAll('/', '%2F');
 }
 function field(value, name, max, required = true) {
   if (typeof value !== 'string') throw new Error(name + ' must be text.');

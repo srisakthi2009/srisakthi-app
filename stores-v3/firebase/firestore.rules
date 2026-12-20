@@ -6,8 +6,9 @@ service cloud.firestore {
     function isDevAdmin() {
       return request.auth != null
         && request.auth.token.firebase.sign_in_provider == 'password'
-        && get(/databases/$(database)/documents/organizations/sri-sakthi-electronics/members/$(request.auth.uid)).data.active == true
-        && get(/databases/$(database)/documents/organizations/sri-sakthi-electronics/members/$(request.auth.uid)).data.role == 'admin';
+        && exists(/databases/$(database)/documents/organizations/sri-sakthi-electronics/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/organizations/sri-sakthi-electronics/members/$(request.auth.uid)).data.get('active', false) == true
+        && get(/databases/$(database)/documents/organizations/sri-sakthi-electronics/members/$(request.auth.uid)).data.get('role', '') == 'admin';
     }
 
     match /organizations/sri-sakthi-electronics {

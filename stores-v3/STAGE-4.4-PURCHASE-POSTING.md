@@ -1,0 +1,8 @@
+# Stage 4.4 — supplier receipts and purchase posting (development only)
+- All 184 automated tests passed in Actions run 50656836842 (157 previous + 27 purchase posting). Full SDK emulator demonstrates 3-document atomic write, concurrency, retries, role denial, immutable marker, wrong quantities, wrong source, and partial write rejection.
+- Stage 4.4 rules are candidate only. No live Firebase changes. Combined live test is pending.
+- New `stage4-purchase-dev.html` page has Supplier Master, draft creation/open, line input, page totals, line posting and posted indicator. JavaScript syntax checked only; actual Chrome/CDN runtime not verified.
+- Supplier code uppercase ASCII letters/digits/hyphen/underscore, 1–32. Invoice number normalized uppercase printable ASCII, preserves leading zeros and escaped slash. Unique per supplier. Supplier and draft records currently create-only, one part per draft. Costs integer paise and page sums exact.
+- Each line posts as an independent transaction: stock movement (with purchaseReceiptId), stock balance and `receipts/{receiptId}/lines/{partId}/posting/result`. Marker immutable, retry with different operation ID returns existing movement; no duplicate stock receipt. Don't use manual Stock IN for the same purchase.
+- A multi-line receipt is NOT all-or-nothing and header stays draft; per-line posted status is authoritative. Whole receipt close/finalize, editing, cancellation, returns, cost valuation and reversal are not yet implemented.
+- No Invoice or CRM links, main branch edits, production reads/writes or deployment. Final development-only rules publication with owner approval remains pending.

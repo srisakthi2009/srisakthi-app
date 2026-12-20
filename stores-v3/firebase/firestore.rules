@@ -1,0 +1,41 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isDevAdmin() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && get(/databases/$(database)/documents/organizations/sri-sakthi-electronics/members/$(request.auth.uid)).data.active == true
+        && get(/databases/$(database)/documents/organizations/sri-sakthi-electronics/members/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    match /organizations/sri-sakthi-electronics {
+      allow get: if isDevAdmin();
+      allow list, write: if false;
+
+      match /members/{uid} {
+        allow get: if isDevAdmin() && request.auth.uid == uid;
+        allow list, write: if false;
+      }
+
+      // Temporary Stage 3 diagnostic only. No real inventory data.
+      match /connectionTests/{uid} {
+        allow get, delete: if isDevAdmin() && request.auth.uid == uid;
+        allow create, update: if isDevAdmin()
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasAll(['status', 'checkedBy', 'checkedAt'])
+          && request.resource.data.keys().hasOnly(['status', 'checkedBy', 'checkedAt'])
+          && request.resource.data.status == 'ok'
+          && request.resource.data.checkedBy == request.auth.uid
+          && request.resource.data.checkedAt == request.time;
+        allow list: if false;
+      }
+    }
+
+    // All business collections and other organizations stay locked.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

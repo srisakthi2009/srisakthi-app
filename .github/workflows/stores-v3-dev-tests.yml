@@ -60,3 +60,5 @@ jobs:
         env:
           CI: 'true'
         run: npx --no-install firebase emulators:exec --config firebase.stage4-technician-test.json --project demo-stores-v3 --only firestore "node --test tests/technician-rules.test.mjs"
+      - name: Validate stock report and CSV model
+        run: node --test tests/report-model.test.mjs

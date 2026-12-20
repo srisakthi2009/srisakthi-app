@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ta">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Stores V3 – Development Connection Test</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f9;color:#182338;font:16px/1.6 system-ui,sans-serif}main{max-width:760px;margin:36px auto;padding:20px}section{background:white;border:1px solid #dce2ec;border-radius:16px;padding:24px;margin:18px 0}h1{font-size:28px;line-height:1.2;margin:12px 0}h2{font-size:19px;margin-top:0}.env{display:inline-block;background:#fff0d4;color:#824a00;padding:4px 12px;border-radius:20px;font-weight:bold}label{display:block;font-weight:600;margin:12px 0 4px}input{width:100%;padding:12px;border:1px solid #a9b5c6;border-radius:8px;font:inherit}button{background:#1b56bd;color:white;border:0;border-radius:8px;padding:12px 18px;margin-top:16px;font:inherit;font-weight:bold;cursor:pointer}button:disabled{opacity:.55;cursor:not-allowed}.muted{color:#53627a;font-size:14px}li{margin:8px 0;overflow-wrap:anywhere}.pass{color:#147a41}.fail{color:#b42318}.info{color:#405672}#result{font-weight:bold;white-space:pre-wrap}code{overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<span class="env">DEVELOPMENT ONLY</span>
+<h1>Sri Sakthi Stores V3</h1>
+<p>Firebase Live Connection Test</p>
+<section><h2>Development project</h2><code>srisakthi-stores-dev</code><p class="muted">Production, Invoice, CRM மற்றும் உண்மையான stock data பயன்படுத்தப்படாது.</p></section>
+<section>
+<h2>Admin Login</h2>
+<p class="muted">Development Firebase Authentication-ல் உருவாக்கிய Email / Password மட்டும் பயன்படுத்தவும். Password இங்கே மட்டுமே உள்ளிடவும்; ChatGPT-க்கு அனுப்ப வேண்டாம்.</p>
+<label for="email">Email</label><input id="email" type="email" autocomplete="off" spellcheck="false">
+<label for="password">Password</label><input id="password" type="password" autocomplete="off">
+<button id="run" type="button" disabled>Run Live Connection Test</button>
+<p class="muted">இந்தச் சோதனை உங்கள் சொந்த connectionTests document ஒன்றை மட்டும் உருவாக்கி, வாசித்து, நீக்கும். ஏற்கெனவே அந்த document இருந்தால் மாற்றாது.</p>
+</section>
+<section><h2>Test Results</h2><p id="result" role="status">Firebase SDK loading…</p><ol id="log" aria-live="polite"></ol></section>
+</main>
+<script type="module">
+const $=id=>document.getElementById(id);
+const button=$("run"), result=$("result");
+const log=(message,kind="info")=>{const li=document.createElement("li");li.className=kind;li.textContent=message;$("log").append(li)};
+const pass=message=>log("PASS — "+message,"pass");
+function check(ok,message){if(!ok)throw new Error(message)}
+function errorLabel(err){return typeof err?.code==="string"?err.code:err?.message||"Unknown error"}
+let auth, db, sdk;
+const PROJECT="srisakthi-stores-dev", ORG="sri-sakthi-electronics";
+const config=Object.freeze({
+ apiKey:"AIzaSyCZqJjdFb-D9fX_G_oIbesLh0wHhTMVknY",
+ authDomain:"srisakthi-stores-dev.firebaseapp.com",
+ projectId:PROJECT,
+ storageBucket:"srisakthi-stores-dev.firebasestorage.app",
+ messagingSenderId:"972537613112",
+ appId:"1:972537613112:web:0af19630ff5fbd12d2cfcd"
+});
+try{
+ const [appSDK,authSDK,firestoreSDK]=await Promise.all([
+ import("https://www.gstatic.com/firebasejs/12.17.1/firebase-app.js"),
+ import("https://www.gstatic.com/firebasejs/12.17.1/firebase-auth.js"),
+ import("https://www.gstatic.com/firebasejs/12.17.1/firebase-firestore-lite.js")
+ ]);
+ sdk={...authSDK,...firestoreSDK};
+ const app=appSDK.initializeApp(config,"stores-v3-stage3-test");
+ check(app.options.projectId==="srisakthi-stores-dev" && app.options.authDomain==="srisakthi-stores-dev.firebaseapp.com" && app.options.appId==="1:972537613112:web:0af19630ff5fbd12d2cfcd","Unexpected Firebase project; stopped");
+ auth=sdk.initializeAuth(app,{persistence:sdk.inMemoryPersistence});
+ db=sdk.getFirestore(app);
+ result.textContent="Ready — Development account மூலம் Login செய்யவும்.";
+ button.disabled=false;
+}catch(err){result.textContent="SDK load failed: "+errorLabel(err)+". Open the downloaded file in Chrome with internet access."}
+async function expectDenied(ref){
+ try{await sdk.getDoc(ref)}catch(err){if(err?.code==="permission-denied")return;throw err}
+ throw new Error("Unexpected read access: expected permission-denied");
+}
+button.addEventListener("click",async()=>{
+ const email=$("email").value.trim(), password=$("password").value;
+ if(!email||!password){result.textContent="Email மற்றும் Password உள்ளிடவும்.";return}
+ button.disabled=true;$("password").value="";$("log").replaceChildren();result.textContent="Running…";
+ let created=false,testRef=null,step="Project / authentication",success=false;
+ try{
+  check(db.app.options.projectId==="srisakthi-stores-dev","Wrong project");
+  pass("Development project verified");
+  await sdk.signOut(auth);
+  const orgRef=sdk.doc(db,"organizations",ORG);
+  step="Signed-out access";
+  await expectDenied(orgRef);pass("Without login: read denied");
+  step="Admin login";
+  const {user}=await sdk.signInWithEmailAndPassword(auth,email,password);pass("Email / Password login");
+  step="Organization read";
+  const org=await sdk.getDoc(orgRef);check(org.exists()&&org.data().name==="Sri Sakthi Electronics","Organization does not match");
+  pass("Organization: Sri Sakthi Electronics");
+  step="Admin membership";
+  const membership=await sdk.getDoc(sdk.doc(db,"organizations",ORG,"members",user.uid));
+  check(membership.exists()&&membership.data().role==="admin"&&membership.data().active===true,"Admin membership not active");
+  pass("Admin role / active: true");
+  step="Business collection denied";
+  await expectDenied(sdk.doc(db,"organizations",ORG,"parts","stage3-probe"));pass("Business collection remains locked");
+  step="Diagnostic write";
+  testRef=sdk.doc(db,"organizations",ORG,"connectionTests",user.uid);
+  await sdk.runTransaction(db,async tx=>{
+   const old=await tx.get(testRef);
+   check(!old.exists(),"Existing diagnostic document found; no changes made");
+   tx.set(testRef,{status:"ok",checkedBy:user.uid,checkedAt:sdk.serverTimestamp()});
+  });
+  created=true;pass("Diagnostic document created");
+  step="Diagnostic read";
+  const test=await sdk.getDoc(testRef);
+  check(test.exists()&&test.data().status==="ok"&&test.data().checkedBy===user.uid&&test.data().checkedAt instanceof sdk.Timestamp,"Diagnostic contents do not match");
+  pass("Diagnostic read / server timestamp verified");
+  step="Diagnostic cleanup";
+  await sdk.deleteDoc(testRef);created=false;
+  check(!(await sdk.getDoc(testRef)).exists(),"Diagnostic still exists");
+  pass("Diagnostic deleted and verified");
+  step="Final logout";
+  await sdk.signOut(auth);await expectDenied(orgRef);pass("Logout / read denied");
+  success=true;
+ }catch(err){log("FAIL — "+step+": "+errorLabel(err),"fail")}
+ finally{
+  if(created&&testRef){try{await sdk.deleteDoc(testRef);check(!(await sdk.getDoc(testRef)).exists(),"Document still exists");log("Temporary diagnostic cleaned up after error")}catch(err){log("Cleanup failed; check your own connectionTests document in dev console: "+errorLabel(err),"fail")}}
+  try{await sdk.signOut(auth)}catch(err){success=false;log("Logout failed: "+errorLabel(err),"fail")}
+  result.className=success?"pass":"fail";
+  result.textContent=success?"ALL TESTS PASSED — Development Firebase connected successfully":"TEST NOT COMPLETE — See the failed step above.";
+  button.disabled=false;
+ }
+});
+</script>
+</body>
+</html>

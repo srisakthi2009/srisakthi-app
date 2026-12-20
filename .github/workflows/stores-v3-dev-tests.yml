@@ -56,3 +56,7 @@ jobs:
         env:
           CI: 'true'
         run: npx --no-install firebase emulators:exec --config firebase.stage4-posting-test.json --project demo-stores-v3 --only firestore "node --test tests/purchase-posting-rules.test.mjs"
+      - name: Run technician issue and return security checks (demo project only)
+        env:
+          CI: 'true'
+        run: npx --no-install firebase emulators:exec --config firebase.stage4-technician-test.json --project demo-stores-v3 --only firestore "node --test tests/technician-rules.test.mjs"

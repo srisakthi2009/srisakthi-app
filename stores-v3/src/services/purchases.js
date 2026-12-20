@@ -1,5 +1,6 @@
 // Draft receipt intake. No stock movement, invoice/CRM writes, or production fallback.
 import {doc,collection,runTransaction,serverTimestamp,getDocsFromServer,query,limit,orderBy} from 'firebase/firestore';
+import {postPurchaseLineTransaction} from './purchase-posting.mjs';
 import {auth,db,assertDevConfig} from '../firebase/config.js';
 import {validateSupplier,supplierDocumentId,validateReceipt,receiptDocumentId,validateReceiptLine} from './purchase-model.mjs';
 function ctx(){
@@ -33,4 +34,12 @@ export async function listSuppliers(){
 }
 export async function listPurchaseDrafts(){
  const {root}=ctx();return (await getDocsFromServer(query(collection(root,'receipts'),orderBy('createdAt','desc'),limit(100)))).docs.map(d=>({...d.data(),id:d.id}));
+}
+
+// A line's immutable posting marker is the idempotency key, across tabs and users.
+export async function postPurchaseLine(input){
+ const {uid}=ctx();
+ return postPurchaseLineTransaction(db,uid,input,()=>{
+  if(auth.currentUser?.uid!==uid)throw Error('Session changed');
+ });
 }

@@ -1,0 +1,38 @@
+name: Stores V3 development security checks
+on:
+  push:
+    branches: [stores-v3-dev]
+    paths:
+      - 'stores-v3/**'
+      - '.github/workflows/stores-v3-dev-tests.yml'
+permissions:
+  contents: read
+concurrency:
+  group: stores-v3-dev-tests
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: stores-v3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install pinned test dependencies
+        run: npm install --no-audit --no-fund
+      - name: Validate Part Master
+        run: npm run test:part
+      - name: Run synthetic Firestore rules checks (demo project only)
+        env:
+          CI: 'true'
+        run: npm run test:rules:part

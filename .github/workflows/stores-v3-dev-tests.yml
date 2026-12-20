@@ -32,6 +32,10 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Validate Part Master
         run: npm run test:part
+      - name: Validate stock quantity and posting model
+        run: |
+          node --test tests/stock-model.test.mjs
+          node --check src/services/stock.js
       - name: Run synthetic Firestore rules checks (demo project only)
         env:
           CI: 'true'

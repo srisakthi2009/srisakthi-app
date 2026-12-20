@@ -21,39 +21,21 @@ service cloud.firestore {
       }
 
       // Stage 4.1 candidate: admin-only master data; no stock writes.
-      match /parts/{sku} {
+      match /parts/{partId} {
         function validPart(d) {
           return d.keys().hasAll(['sku','name','brand','category','location','minStock','active','createdBy','createdAt','updatedBy','updatedAt'])
             && d.keys().hasOnly(['sku','name','brand','category','location','minStock','active','createdBy','createdAt','updatedBy','updatedAt'])
-            && sku.matches('^[A-Z0-9][A-Z0-9._-]{0,63} No real inventory data.
-      match /connectionTests/{uid} {
-        allow get, delete: if isDevAdmin() && request.auth.uid == uid;
-        allow create, update: if isDevAdmin()
-          && request.auth.uid == uid
-          && request.resource.data.keys().hasAll(['status', 'checkedBy', 'checkedAt'])
-          && request.resource.data.keys().hasOnly(['status', 'checkedBy', 'checkedAt'])
-          && request.resource.data.status == 'ok'
-          && request.resource.data.checkedBy == request.auth.uid
-          && request.resource.data.checkedAt == request.time;
-        allow list: if false;
-      }
-    }
-
-    // All other business collections and other organizations stay locked.
-    match /{document=**} {
-      allow read, write: if false;
-    }
-  }
-}
-)
-            && d.sku == sku
+            && d.sku is string
+            && d.sku.matches('[!-~]([ -~]{0,62}[!-~])?')
+            && !d.sku.matches('.*[a-z].*')
+            && partId == 'P_' + d.sku.replace('%', '%25').replace('/', '%2F')
             && d.name is string && d.name.size() > 0 && d.name.size() <= 160
-            && d.name.matches('.*[^[:space:]].*')
+            && d.name.matches('[^[:cntrl:]]+') && d.name.matches('.*[^[:space:]].*')
             && d.brand is string && d.brand.size() > 0 && d.brand.size() <= 80
-            && d.brand.matches('.*[^[:space:]].*')
+            && d.brand.matches('[^[:cntrl:]]+') && d.brand.matches('.*[^[:space:]].*')
             && d.category is string && d.category.size() > 0 && d.category.size() <= 80
-            && d.category.matches('.*[^[:space:]].*')
-            && d.location is string && d.location.size() <= 80
+            && d.category.matches('[^[:cntrl:]]+') && d.category.matches('.*[^[:space:]].*')
+            && d.location is string && d.location.size() <= 80 && d.location.matches('[^[:cntrl:]]*')
             && d.minStock is int && d.minStock >= 0 && d.minStock <= 1000000
             && d.active == true
             && d.createdBy == request.auth.uid && d.updatedBy == request.auth.uid
@@ -79,7 +61,7 @@ service cloud.firestore {
       }
     }
 
-    // All business collections and other organizations stay locked.
+    // All other business collections and other organizations stay locked.
     match /{document=**} {
       allow read, write: if false;
     }

@@ -81,3 +81,25 @@ test('direct over-return or forged return count denied atomically',async()=>{
 test('slip edit/delete and return-only writes denied',async()=>{const db=user(),s=ref(db,'issueSlips',mainIssue);await assertFails(updateDoc(s,{technicianId:'T_OTHER'}));await assertFails(updateDoc(s,{returnedQty:1,lastReturnMovementId:id(),...stamped()}));await assertFails(deleteDoc(s))});
 for(const [uid,provider] of [['unknown','password'],['inactive','password'],['viewer','password'],['keeper','password'],[UID,'google.com']])test(uid+' '+provider+' denied',async()=>{const db=user(uid,provider);await assertFails(getDoc(ref(db,'issueSlips',mainIssue)));await assertFails(getDoc(ref(db,'technicians','T_TECH-01')));await assertFails(direct(db))});
 test('unauthenticated and CRM/Invoice remain locked',async()=>{const db=env.unauthenticatedContext().firestore();await assertFails(getDoc(ref(db,'technicians','T_TECH-01')));await assertFails(direct(db));await assertFails(setDoc(ref(user(),'invoices','x'),{total:1}));await assertFails(setDoc(ref(user(),'customers','x'),{name:'Test'}))});
+
+import {validatePart} from '../src/services/part-model.mjs';
+import {validateSupplier,validateReceipt,validateReceiptLine,receiptDocumentId} from '../src/services/purchase-model.mjs';
+import {postPurchaseLineTransaction} from '../src/services/purchase-posting.mjs';
+import {buildStockReport,summarizeStock,exportStockCsv} from '../src/services/report-model.mjs';
+test('combined workflow under latest rules: new part, supplier, purchase, issue, return and report',async()=>{
+ const db=user(),sku='0000/COMBINED',partId=partDocumentId(sku),receiptId=receiptDocumentId('COMBINED','INV/1');
+ const p=ref(db,'parts',partId),supplier=ref(db,'suppliers','S_COMBINED'),receipt=ref(db,'receipts',receiptId);
+ await assertSucceeds(setDoc(p,{...validatePart({sku,name:'Combined demo',brand:'Haier',category:'Demo',minStock:5}),...audit(),...stamped()}));
+ await assertFails(setDoc(p,{...validatePart({sku,brand:'Candy',name:'Duplicate',category:'Demo',minStock:1}),...audit(),...stamped()}));
+ await assertSucceeds(setDoc(supplier,{...validateSupplier({code:'COMBINED',name:'Demo supplier'}),...audit()}));
+ await assertSucceeds(setDoc(receipt,{...validateReceipt({supplierCode:'COMBINED',invoiceNo:'INV/1',invoiceDate:'2024-01-01'}),...audit()}));
+ await assertSucceeds(setDoc(doc(receipt,'lines',partId),{...validateReceiptLine({sku,qty:10,unitCostPaise:1250}),...audit()}));
+ const purchase=await assertSucceeds(postPurchaseLineTransaction(db,UID,{sku,receiptId,operationId:id()}));assert.equal(purchase.afterQty,10);
+ const issued=await assertSucceeds(issue(db,input(sku,7)));assert.equal(await qty(db,sku),3);
+ const balanceRef=ref(db,'stockBalances',partId);
+ const report=async()=>buildStockReport([{id:partId,...(await getDoc(p)).data()}],[{id:partId,...(await getDoc(balanceRef)).data()}],{balancesComplete:true});
+ assert.equal((await report())[0].state,'Low stock');
+ await assertSucceeds(ret(db,issued.issueId,3));assert.equal(await qty(db,sku),6);
+ const rows=await report();assert.equal(rows[0].state,'Available');assert.equal(summarizeStock(rows).availableTotal,'6');assert.ok(exportStockCsv(rows).includes(sku));
+ const replay=await assertSucceeds(postPurchaseLineTransaction(db,UID,{sku,receiptId,operationId:id()}));assert.equal(replay.replayed,true);assert.equal(await qty(db,sku),6);
+});

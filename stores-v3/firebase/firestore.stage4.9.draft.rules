@@ -1,0 +1,395 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function activeAdmin() {
+      let member = /databases/$(database)/documents/organizations/sri-sakthi-electronics/members/$(request.auth.uid);
+      return exists(member) && get(member).data.get('active', false) == true
+        && get(member).data.get('role', '') == 'admin';
+    }
+    function isDevAdmin() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'password' && activeAdmin();
+    }
+
+    match /organizations/sri-sakthi-electronics {
+      allow get: if isDevAdmin();
+      allow list, write: if false;
+
+      match /members/{uid} {
+        allow get: if isDevAdmin() && request.auth.uid == uid;
+        allow list, write: if false;
+      }
+
+      // Stage 4.1 candidate: admin-only master data; no stock writes.
+      match /parts/{partId} {
+        function validPart(d) {
+          return d.keys().hasAll(['sku','name','brand','category','location','minStock','active','createdBy','createdAt','updatedBy','updatedAt'])
+            && d.keys().hasOnly(['sku','name','brand','category','location','minStock','active','createdBy','createdAt','updatedBy','updatedAt'])
+            && d.sku is string
+            && d.sku.matches('[!-~]([ -~]{0,62}[!-~])?')
+            && !d.sku.matches('.*[a-z].*')
+            && partId == 'P_' + d.sku.replace('%', '%25').replace('/', '%2F')
+            && d.name is string && d.name.size() > 0 && d.name.size() <= 160
+            && d.name.matches('[^[:cntrl:]]+') && d.name.matches('.*[^[:space:]].*')
+            && d.brand is string && d.brand.size() > 0 && d.brand.size() <= 80
+            && d.brand.matches('[^[:cntrl:]]+') && d.brand.matches('.*[^[:space:]].*')
+            && d.category is string && d.category.size() > 0 && d.category.size() <= 80
+            && d.category.matches('[^[:cntrl:]]+') && d.category.matches('.*[^[:space:]].*')
+            && d.location is string && d.location.size() <= 80 && d.location.matches('[^[:cntrl:]]*')
+            && d.minStock is int && d.minStock >= 0 && d.minStock <= 1000000
+            && d.active == true
+            && d.createdBy == request.auth.uid && d.updatedBy == request.auth.uid
+            && d.createdAt == request.time && d.updatedAt == request.time;
+        }
+        allow get: if isDevAdmin();
+        allow list: if isDevAdmin() && request.query.limit <= 100;
+        allow create: if isDevAdmin() && validPart(request.resource.data);
+        allow update, delete: if false;
+      }
+
+      // Stage 4.2 candidate: one new movement and one matching balance in an atomic write.
+      // No client edits/deletes of posted ledger records.
+      function balancePath(partId) {
+        return /databases/$(database)/documents/organizations/sri-sakthi-electronics/stockBalances/$(partId);
+      }
+      function movementPath(movementId) {
+        return /databases/$(database)/documents/organizations/sri-sakthi-electronics/stockMovements/$(movementId);
+      }
+      function partPath(partId) {
+        return /databases/$(database)/documents/organizations/sri-sakthi-electronics/parts/$(partId);
+      }
+      function purchasePostingPath(receiptId, partId) {
+        return /databases/$(database)/documents/organizations/sri-sakthi-electronics/receipts/$(receiptId)/lines/$(partId)/posting/result;
+      }
+      function reversalPath(receiptId, partId) {
+        return /databases/$(database)/documents/organizations/sri-sakthi-electronics/receipts/$(receiptId)/lines/$(partId)/reversal/result;
+      }
+      function priorQty(partId) {
+        return exists(balancePath(partId)) ? get(balancePath(partId)).data.availableQty : 0;
+      }
+      function validMovementId(id) {
+        return id is string && id.matches('M_[a-f0-9]{32}');
+      }
+      function validQty(q) {
+        return q is int && q >= 0 && q <= 1000000000;
+      }
+      function mHasPurchase(m) { return 'purchaseReceiptId' in m; }
+      function mHasReversal(m) { return 'purchaseReversalReceiptId' in m; }
+      function mHasIssue(m) { return 'issueSlipId' in m; }
+      function issuePath(issueId) {
+        return /databases/$(database)/documents/organizations/sri-sakthi-electronics/issueSlips/$(issueId);
+      }
+      function validIssueId(id) { return id is string && id.matches('I_[a-f0-9]{32}'); }
+      match /stockMovements/{movementId} {
+        function validMovement(m) {
+          return m.keys().hasAll(['partId','sku','type','qty','reference','beforeQty','afterQty','createdBy','createdAt'])
+            && m.keys().hasOnly(['partId','sku','type','qty','reference','beforeQty','afterQty','createdBy','createdAt','purchaseReceiptId','issueSlipId','purchaseReversalReceiptId'])
+            && validMovementId(movementId)
+            && m.sku is string && m.sku.matches('[!-~]([ -~]{0,62}[!-~])?')
+            && !m.sku.matches('.*[a-z].*')
+            && m.partId == 'P_' + m.sku.replace('%', '%25').replace('/', '%2F')
+            && m.type in ['receipt','issue']
+            && m.qty is int && m.qty >= 1 && m.qty <= 1000000
+            && m.reference is string && m.reference.size() > 0 && m.reference.size() <= 120
+            && m.reference.matches('[^[:cntrl:]]+') && m.reference.matches('.*[^[:space:]].*')
+            && validQty(m.beforeQty) && validQty(m.afterQty)
+            && m.beforeQty == priorQty(m.partId)
+            && m.afterQty == m.beforeQty + (m.type == 'receipt' ? m.qty : -m.qty)
+            && m.createdBy == request.auth.uid && m.createdAt == request.time
+            && get(partPath(m.partId)).data.active == true
+            && get(partPath(m.partId)).data.sku == m.sku;
+        }
+        function pairedBalance(m) {
+          let b = getAfter(balancePath(m.partId)).data;
+          return b.partId == m.partId && b.lastMovementId == movementId
+            && b.availableQty == m.afterQty
+            && b.updatedBy == request.auth.uid && b.updatedAt == request.time;
+        }
+        function purchaseLinked(m) {
+          let path = purchasePostingPath(m.purchaseReceiptId, m.partId);
+          let p = getAfter(path).data;
+          return m.type == 'receipt' && !exists(path) && p.movementId == movementId
+            && p.createdBy == request.auth.uid && p.createdAt == request.time;
+        }
+        function reversalLinked(m) {
+          let path = reversalPath(m.purchaseReversalReceiptId, m.partId);
+          let p = getAfter(path).data;
+          return m.type == 'issue' && !exists(path) && p.movementId == movementId
+            && p.createdBy == request.auth.uid && p.createdAt == request.time;
+        }
+        function issueLinked(m) {
+          let s = getAfter(issuePath(m.issueSlipId)).data;
+          return s.partId == m.partId && s.sku == m.sku && s.jobRef == m.reference
+            && s.updatedBy == request.auth.uid && s.updatedAt == request.time
+            && ((m.type == 'issue' && s.issueMovementId == movementId && s.qty == m.qty)
+              || (m.type == 'receipt' && s.lastReturnMovementId == movementId));
+        }
+        allow get: if isDevAdmin();
+        allow list: if isDevAdmin() && request.query.limit <= 100;
+        allow create: if isDevAdmin() && validMovement(request.resource.data)
+          && pairedBalance(request.resource.data)
+          && !(mHasPurchase(request.resource.data) && mHasIssue(request.resource.data))
+          && !(mHasReversal(request.resource.data) && (mHasPurchase(request.resource.data) || mHasIssue(request.resource.data)))
+          && (!mHasReversal(request.resource.data) || (request.resource.data.purchaseReversalReceiptId is string && reversalLinked(request.resource.data)))
+          && (!mHasPurchase(request.resource.data) || (request.resource.data.purchaseReceiptId is string && purchaseLinked(request.resource.data)))
+          && (!mHasIssue(request.resource.data) || (validIssueId(request.resource.data.issueSlipId) && issueLinked(request.resource.data)));
+        allow update, delete: if false;
+      }
+      match /stockBalances/{partId} {
+        function validBalance(b) {
+          return b.keys().hasAll(['partId','availableQty','lastMovementId','updatedBy','updatedAt'])
+            && b.keys().hasOnly(['partId','availableQty','lastMovementId','updatedBy','updatedAt'])
+            && b.partId == partId && validQty(b.availableQty)
+            && validMovementId(b.lastMovementId)
+            && b.updatedBy == request.auth.uid && b.updatedAt == request.time;
+        }
+        function pairedNewMovement(b) {
+          let path = movementPath(b.lastMovementId);
+          let m = getAfter(path).data;
+          return !exists(path) && m.partId == partId && m.afterQty == b.availableQty
+            && m.createdBy == request.auth.uid && m.createdAt == request.time;
+        }
+        allow get: if isDevAdmin();
+        allow list: if isDevAdmin() && request.query.limit <= 100;
+        allow create, update: if isDevAdmin() && validBalance(request.resource.data)
+          && pairedNewMovement(request.resource.data);
+        allow delete: if false;
+      }
+
+      // Stage 4.3 — supplier master and draft purchase receipt intake only.
+      match /suppliers/{supplierId} {
+        function validSupplier(s) {
+          return s.keys().hasAll(['code','name','phone','address','active','createdBy','createdAt'])
+            && s.keys().hasOnly(['code','name','phone','address','active','createdBy','createdAt'])
+            && s.code is string && s.code.matches('[A-Z0-9][A-Z0-9_-]{0,31}')
+            && supplierId == 'S_' + s.code
+            && s.name is string && s.name.size() > 0 && s.name.size() <= 160
+            && s.name.matches('[^[:cntrl:]]+') && s.name.matches('.*[^[:space:]].*')
+            && s.phone is string && s.phone.size() <= 32 && s.phone.matches('[0-9+(). -]*')
+            && s.address is string && s.address.size() <= 250 && s.address.matches('[^[:cntrl:]]*')
+            && s.active == true && s.createdBy == request.auth.uid && s.createdAt == request.time;
+        }
+        allow get: if isDevAdmin();
+        allow list: if isDevAdmin() && request.query.limit <= 100;
+        allow create: if isDevAdmin() && validSupplier(request.resource.data);
+        allow update, delete: if false;
+      }
+      // Stage 4.7: counters are changed only with one newly created line or posting.
+      function receiptPath(receiptId) {
+        return /databases/$(database)/documents/organizations/sri-sakthi-electronics/receipts/$(receiptId);
+      }
+      function receiptLinePath(receiptId, partId) {
+        return /databases/$(database)/documents/organizations/sri-sakthi-electronics/receipts/$(receiptId)/lines/$(partId);
+      }
+      match /receipts/{receiptId} {
+        function validReceipt(r) {
+          return r.keys().hasAll(['supplierId','invoiceNo','invoiceDate','status','createdBy','createdAt','lineCount','postedCount','lastLineId','lastPostedId'])
+            && r.keys().hasOnly(['supplierId','invoiceNo','invoiceDate','status','createdBy','createdAt','lineCount','postedCount','lastLineId','lastPostedId'])
+            && r.supplierId is string && r.supplierId.matches('S_[A-Z0-9][A-Z0-9_-]{0,31}')
+            && r.invoiceNo is string && r.invoiceNo.matches('[!-~]([ -~]{0,62}[!-~])?')
+            && !r.invoiceNo.matches('.*[a-z].*')
+            && receiptId == 'R_' + r.supplierId + '~' + r.invoiceNo.replace('%','%25').replace('/','%2F')
+            && r.invoiceDate is timestamp && r.invoiceDate >= timestamp.date(2000,1,1)
+            && r.invoiceDate <= request.time && r.status == 'draft'
+            && r.lineCount == 0 && r.postedCount == 0 && r.lastLineId == '' && r.lastPostedId == ''
+            && r.createdBy == request.auth.uid && r.createdAt == request.time
+            && get(/databases/$(database)/documents/organizations/sri-sakthi-electronics/suppliers/$(r.supplierId)).data.active == true;
+        }
+        allow get: if isDevAdmin();
+        allow list: if isDevAdmin() && request.query.limit <= 100;
+
+        function addLine(r) {
+          let path = receiptLinePath(receiptId, r.lastLineId);
+          return resource.data.status == 'draft' && resource.data.lineCount < 1000
+            && r.diff(resource.data).affectedKeys().hasOnly(['lineCount','lastLineId'])
+            && r.lineCount is int && r.lineCount == resource.data.lineCount + 1
+            && !exists(path) && getAfter(path).data.partId == r.lastLineId
+            && getAfter(path).data.createdBy == request.auth.uid && getAfter(path).data.createdAt == request.time;
+        }
+        function addPosting(r) {
+          let path = purchasePostingPath(receiptId, r.lastPostedId);
+          return resource.data.status == 'draft' && resource.data.postedCount < resource.data.lineCount
+            && r.diff(resource.data).affectedKeys().hasOnly(['postedCount','lastPostedId'])
+            && r.postedCount is int && r.postedCount == resource.data.postedCount + 1
+            && !exists(path) && getAfter(path).data.createdBy == request.auth.uid
+            && getAfter(path).data.createdAt == request.time;
+        }
+        function finalize(r) {
+          return resource.data.status == 'draft' && resource.data.lineCount is int
+            && resource.data.lineCount > 0 && resource.data.lineCount == resource.data.postedCount
+            && r.diff(resource.data).affectedKeys().hasOnly(['status','finalizedBy','finalizedAt'])
+            && r.status == 'finalized' && r.finalizedBy == request.auth.uid && r.finalizedAt == request.time;
+        }
+        function startCancellation(r) {
+          return resource.data.status in ['draft','finalized']
+            && resource.data.lineCount is int && resource.data.postedCount is int
+            && resource.data.postedCount >= 0 && resource.data.postedCount <= resource.data.lineCount
+            && r.diff(resource.data).affectedKeys().hasOnly(['status','cancelReason','cancelStartedBy','cancelStartedAt','reversedCount','lastReversedId'])
+            && r.status == 'reversing' && r.reversedCount is int && r.reversedCount == 0 && r.lastReversedId == ''
+            && r.cancelReason is string && r.cancelReason.size() > 0 && r.cancelReason.size() <= 160
+            && r.cancelReason.matches('[^[:cntrl:]]+') && r.cancelReason.matches('.*[^[:space:]].*')
+            && r.cancelStartedBy == request.auth.uid && r.cancelStartedAt == request.time;
+        }
+        function countReversal(r) {
+          let path = reversalPath(receiptId, r.lastReversedId);
+          return resource.data.status == 'reversing' && resource.data.reversedCount < resource.data.postedCount
+            && r.diff(resource.data).affectedKeys().hasOnly(['reversedCount','lastReversedId'])
+            && r.reversedCount is int && r.reversedCount == resource.data.reversedCount + 1
+            && !exists(path) && getAfter(path).data.createdBy == request.auth.uid
+            && getAfter(path).data.createdAt == request.time;
+        }
+        function closeCancellation(r) {
+          return resource.data.status == 'reversing' && resource.data.reversedCount is int
+            && resource.data.reversedCount == resource.data.postedCount
+            && r.diff(resource.data).affectedKeys().hasOnly(['status','cancelledBy','cancelledAt'])
+            && r.status == 'cancelled' && r.cancelledBy == request.auth.uid && r.cancelledAt == request.time;
+        }
+        allow create: if isDevAdmin() && validReceipt(request.resource.data);
+        allow update: if isDevAdmin() && (finalize(request.resource.data) || addLine(request.resource.data) || addPosting(request.resource.data)
+          || startCancellation(request.resource.data) || countReversal(request.resource.data) || closeCancellation(request.resource.data));
+        allow delete: if false;
+
+        match /lines/{lineId} {
+          function validLine(l) {
+            return l.keys().hasAll(['partId','sku','qty','unitCostPaise','lineTotalPaise','createdBy','createdAt'])
+              && l.keys().hasOnly(['partId','sku','qty','unitCostPaise','lineTotalPaise','createdBy','createdAt'])
+              && l.sku is string && l.sku.matches('[!-~]([ -~]{0,62}[!-~])?')
+              && !l.sku.matches('.*[a-z].*')
+              && l.partId == 'P_' + l.sku.replace('%','%25').replace('/','%2F')
+              && lineId == l.partId
+              && l.qty is int && l.qty >= 1 && l.qty <= 1000000
+              && l.unitCostPaise is int && l.unitCostPaise >= 0 && l.unitCostPaise <= 100000000
+              && l.lineTotalPaise is int && l.lineTotalPaise == l.qty * l.unitCostPaise
+              && l.createdBy == request.auth.uid && l.createdAt == request.time
+              && get(partPath(l.partId)).data.active == true
+              && get(partPath(l.partId)).data.sku == l.sku
+              && get(receiptPath(receiptId)).data.status == 'draft'
+              && getAfter(receiptPath(receiptId)).data.lineCount == get(receiptPath(receiptId)).data.lineCount + 1
+              && getAfter(receiptPath(receiptId)).data.lastLineId == lineId;
+          }
+          allow get: if isDevAdmin();
+          allow list: if isDevAdmin() && request.query.limit <= 100;
+          allow create: if isDevAdmin() && validLine(request.resource.data);
+          allow update, delete: if false;
+
+          // A purchase line has exactly one immutable posting marker.
+          match /posting/result {
+            function validPosting(p) {
+              let line = get(/databases/$(database)/documents/organizations/sri-sakthi-electronics/receipts/$(receiptId)/lines/$(lineId)).data;
+              let receipt = get(/databases/$(database)/documents/organizations/sri-sakthi-electronics/receipts/$(receiptId)).data;
+              let m = getAfter(movementPath(p.movementId)).data;
+              return p.keys().hasAll(['movementId','createdBy','createdAt'])
+                && p.keys().hasOnly(['movementId','createdBy','createdAt'])
+                && validMovementId(p.movementId) && !exists(movementPath(p.movementId))
+                && p.createdBy == request.auth.uid && p.createdAt == request.time
+                && receipt.status == 'draft' && m.purchaseReceiptId == receiptId
+                && getAfter(receiptPath(receiptId)).data.postedCount == receipt.postedCount + 1
+                && getAfter(receiptPath(receiptId)).data.lastPostedId == lineId
+                && m.partId == lineId && m.sku == line.sku && m.qty == line.qty
+                && m.type == 'receipt' && m.reference == receipt.invoiceNo
+                && m.createdBy == request.auth.uid && m.createdAt == request.time;
+            }
+            allow get: if isDevAdmin();
+            allow create: if isDevAdmin() && validPosting(request.resource.data);
+            allow list, update, delete: if false;
+          }
+          // Reversal creates a compensating OUT movement; original ledger remains intact.
+          match /reversal/result {
+            function validReversal(p) {
+              let line = get(receiptLinePath(receiptId,lineId)).data;
+              let receipt = get(receiptPath(receiptId)).data;
+              let original = get(purchasePostingPath(receiptId,lineId)).data;
+              let movement = getAfter(movementPath(p.movementId)).data;
+              return p.keys().hasAll(['movementId','originalMovementId','createdBy','createdAt'])
+                && p.keys().hasOnly(['movementId','originalMovementId','createdBy','createdAt'])
+                && validMovementId(p.movementId) && !exists(movementPath(p.movementId))
+                && p.originalMovementId == original.movementId
+                && p.createdBy == request.auth.uid && p.createdAt == request.time
+                && receipt.status == 'reversing'
+                && getAfter(receiptPath(receiptId)).data.reversedCount == receipt.reversedCount + 1
+                && getAfter(receiptPath(receiptId)).data.lastReversedId == lineId
+                && movement.purchaseReversalReceiptId == receiptId
+                && movement.type == 'issue' && movement.qty == line.qty && movement.partId == lineId
+                && movement.sku == line.sku && movement.reference == 'Reversal: ' + receipt.invoiceNo
+                && movement.createdBy == request.auth.uid && movement.createdAt == request.time;
+            }
+            allow get: if isDevAdmin();
+            allow create: if isDevAdmin() && validReversal(request.resource.data);
+            allow list, update, delete: if false;
+          }
+        }
+      }
+
+      // Stage 4.5 — standalone technician master; no CRM integration.
+      match /technicians/{technicianId} {
+        function validTechnician(t) {
+          return t.keys().hasAll(['code','name','phone','active','createdBy','createdAt'])
+            && t.keys().hasOnly(['code','name','phone','active','createdBy','createdAt'])
+            && t.code is string && t.code.matches('[A-Z0-9][A-Z0-9_-]{0,31}')
+            && technicianId == 'T_' + t.code
+            && t.name is string && t.name.size() > 0 && t.name.size() <= 160
+            && t.name.matches('[^[:cntrl:]]+') && t.name.matches('.*[^[:space:]].*')
+            && t.phone is string && t.phone.size() <= 32 && t.phone.matches('[0-9+(). -]*')
+            && t.active == true && t.createdBy == request.auth.uid && t.createdAt == request.time;
+        }
+        allow get: if isDevAdmin();
+        allow list: if isDevAdmin() && request.query.limit <= 100;
+        allow create: if isDevAdmin() && validTechnician(request.resource.data);
+        allow update, delete: if false;
+      }
+      match /issueSlips/{issueId} {
+        function validCreate(s) {
+          let m = getAfter(movementPath(s.issueMovementId)).data;
+          return s.keys().hasAll(['technicianId','partId','sku','jobRef','qty','returnedQty','issueMovementId','lastReturnMovementId','createdBy','createdAt','updatedBy','updatedAt'])
+            && s.keys().hasOnly(['technicianId','partId','sku','jobRef','qty','returnedQty','issueMovementId','lastReturnMovementId','createdBy','createdAt','updatedBy','updatedAt'])
+            && validIssueId(issueId) && validMovementId(s.issueMovementId)
+            && issueId == 'I_' + s.issueMovementId.replace('M_','')
+            && s.technicianId is string && s.technicianId.matches('T_[A-Z0-9][A-Z0-9_-]{0,31}')
+            && get(/databases/$(database)/documents/organizations/sri-sakthi-electronics/technicians/$(s.technicianId)).data.active == true
+            && s.qty is int && s.qty >= 1 && s.qty <= 1000000
+            && s.returnedQty is int && s.returnedQty == 0 && s.lastReturnMovementId == ''
+            && s.createdBy == request.auth.uid && s.createdAt == request.time
+            && s.updatedBy == request.auth.uid && s.updatedAt == request.time
+            && !exists(movementPath(s.issueMovementId)) && m.issueSlipId == issueId
+            && m.type == 'issue' && m.qty == s.qty && m.sku == s.sku && m.partId == s.partId
+            && m.reference == s.jobRef && m.createdBy == request.auth.uid && m.createdAt == request.time;
+        }
+        function validReturn(s) {
+          let m = getAfter(movementPath(s.lastReturnMovementId)).data;
+          return s.diff(resource.data).affectedKeys().hasOnly(['returnedQty','lastReturnMovementId','updatedBy','updatedAt'])
+            && validMovementId(s.lastReturnMovementId) && !exists(movementPath(s.lastReturnMovementId))
+            && s.returnedQty is int && s.returnedQty > resource.data.returnedQty && s.returnedQty <= s.qty
+            && s.returnedQty == resource.data.returnedQty + m.qty
+            && m.issueSlipId == issueId && m.type == 'receipt' && m.sku == s.sku && m.partId == s.partId
+            && m.reference == s.jobRef && m.createdBy == request.auth.uid && m.createdAt == request.time
+            && s.updatedBy == request.auth.uid && s.updatedAt == request.time;
+        }
+        allow get: if isDevAdmin();
+        allow list: if isDevAdmin() && request.query.limit <= 100;
+        allow create: if isDevAdmin() && validCreate(request.resource.data);
+        allow update: if isDevAdmin() && validReturn(request.resource.data);
+        allow delete: if false;
+      }
+
+      // Temporary Stage 3 diagnostic only. No real inventory data.
+      match /connectionTests/{uid} {
+        allow get, delete: if isDevAdmin() && request.auth.uid == uid;
+        allow create, update: if isDevAdmin()
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasAll(['status', 'checkedBy', 'checkedAt'])
+          && request.resource.data.keys().hasOnly(['status', 'checkedBy', 'checkedAt'])
+          && request.resource.data.status == 'ok'
+          && request.resource.data.checkedBy == request.auth.uid
+          && request.resource.data.checkedAt == request.time;
+        allow list: if false;
+      }
+    }
+
+    // All other business collections and other organizations stay locked.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

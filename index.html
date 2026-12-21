@@ -1091,6 +1091,8 @@
     let db = null;
     let auth = null;
     let firebaseUser = null;
+    // Separate the new invoice series from the legacy CRM and cached trial bills.
+    const invoiceAppId = "sri-sakthi-invoice-v2";
     const appId = typeof __app_id !== 'undefined' ? __app_id : 'sri-sakthi-electronics-crm';
 
     let currentUserRole = null;
@@ -1186,7 +1188,7 @@
     async function initFirebase() {
       // Load local backup immediately so totals & bill numbers are never blank/0
       try {
-        const savedInv = localStorage.getItem("srisakthi_invoices_v1");
+        const savedInv = localStorage.getItem("srisakthi_invoices_v2");
         if (savedInv) {
           allInvoices = mergeInvoicesList(JSON.parse(savedInv), []);
           updateInvoiceNumberFields();
@@ -1321,12 +1323,12 @@
         }
       }).catch(err => console.error("Initial settings fetch error:", err));
 
-      const invoicesRef = collection(db, "artifacts", appId, "public", "data", "invoices");
+      const invoicesRef = collection(db, "artifacts", invoiceAppId, "public", "data", "invoices");
       onSnapshot(
         invoicesRef,
         async (snapshot) => {
           const cloudList = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-          const localList = JSON.parse(localStorage.getItem("srisakthi_invoices_v1") || "[]");
+          const localList = JSON.parse(localStorage.getItem("srisakthi_invoices_v2") || "[]");
           allInvoices = mergeInvoicesList(localList, cloudList);
 
           // Recovery sync: upload invoices that exist only on this device to the cloud
@@ -1339,7 +1341,7 @@
               for (const inv of missing) {
                 try {
                   const { id, ...clean } = inv;
-                  await setDoc(doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${inv.invoiceNo}`), clean);
+                  await setDoc(doc(db, "artifacts", invoiceAppId, "public", "data", "invoices", `INV_${inv.invoiceNo}`), clean);
                   ok++;
                 } catch (e) {
                   console.error("Upload local invoice failed:", e);
@@ -1351,7 +1353,7 @@
               if (ok) showToast(`☁️ ${ok} old bills uploaded to cloud from this device`, "success");
             }
           } catch (e) { window.__syncingLocal = false; }
-          localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
+          localStorage.setItem("srisakthi_invoices_v2", JSON.stringify(allInvoices));
 
           updateInvoiceNumberFields();
           if (currentUserRole) {
@@ -1365,7 +1367,7 @@
         (error) => {
           console.error("Invoices listener error:", error);
           showToast(`Cloud READ blocked: ${error.code || error.message}. Fix Firestore Rules.`, "error");
-          const localList = JSON.parse(localStorage.getItem("srisakthi_invoices_v1") || "[]");
+          const localList = JSON.parse(localStorage.getItem("srisakthi_invoices_v2") || "[]");
           allInvoices = mergeInvoicesList(allInvoices, localList);
           updateInvoiceNumberFields();
           if (currentUserRole) refreshActiveViews();
@@ -1440,7 +1442,7 @@
     // Owner cash book. The invoice store is read-only from this module.
     const finance = (() => {
       const field = name => $("fin-" + name);
-      const storageKey = "sse_owner_book_v1";
+      const storageKey = "sse_owner_book_v2";
       const bytes = n => crypto.getRandomValues(new Uint8Array(n));
       const encode = value => new TextEncoder().encode(value);
       const money = n => "₹" + formatINR(n / 100);
@@ -1830,12 +1832,12 @@
         setLoading(true, "Saving Invoice...");
         // Always save to local list & localStorage immediately so totals & bill no advance instantly
         allInvoices = mergeInvoicesList(allInvoices, [invoiceData]);
-        localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
+        localStorage.setItem("srisakthi_invoices_v2", JSON.stringify(allInvoices));
         updateInvoiceNumberFields();
         refreshActiveViews();
 
         if (db && firebaseUser) {
-          const docRef = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${invoiceNo}`);
+          const docRef = doc(db, "artifacts", invoiceAppId, "public", "data", "invoices", `INV_${invoiceNo}`);
           await setDoc(docRef, invoiceData);
         }
 
@@ -2381,12 +2383,12 @@
         dialog.oncancel = e => e.preventDefault();
         try {
           if (db && firebaseUser) {
-            const ref = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${inv.invoiceNo}`);
+            const ref = doc(db, "artifacts", invoiceAppId, "public", "data", "invoices", `INV_${inv.invoiceNo}`);
             await updateDoc(ref, patch);
           }
           const current = allInvoices.find(i => i.invoiceNo === inv.invoiceNo);
           if (current) Object.assign(current, patch);
-          localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
+          localStorage.setItem("srisakthi_invoices_v2", JSON.stringify(allInvoices));
           renderAdminDashboard();
           dialog.close();
           showToast((settled ? "Handover saved" : "Handover reopened") + (db && firebaseUser ? "" : " (this device only)"), "success");
@@ -2690,10 +2692,10 @@
         btn.addEventListener("click", async () => {
           const invNo = btn.dataset.deleteId;
           allInvoices = allInvoices.filter(i => i.invoiceNo !== invNo);
-          localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
+          localStorage.setItem("srisakthi_invoices_v2", JSON.stringify(allInvoices));
           if (db && firebaseUser) {
             try {
-              const ref = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${invNo}`);
+              const ref = doc(db, "artifacts", invoiceAppId, "public", "data", "invoices", `INV_${invNo}`);
               await deleteDoc(ref);
             } catch (e) {
               console.error("Cloud delete error:", e);
@@ -2713,12 +2715,12 @@
           const nextStatus = inv.paymentStatus === "Paid" ? "Pending" : "Paid";
           inv.paymentStatus = nextStatus;
           if (nextStatus === "Pending") inv.officeReceived = false;
-          localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
+          localStorage.setItem("srisakthi_invoices_v2", JSON.stringify(allInvoices));
           renderAdminDashboard();
 
           if (db && firebaseUser) {
             try {
-              const ref = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${inv.invoiceNo}`);
+              const ref = doc(db, "artifacts", invoiceAppId, "public", "data", "invoices", `INV_${inv.invoiceNo}`);
               await updateDoc(ref, {
                 paymentStatus: nextStatus,
                 officeReceived: nextStatus === "Pending" ? false : (inv.officeReceived || false)

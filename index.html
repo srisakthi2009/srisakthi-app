@@ -14,28 +14,59 @@
       color: #0f172a;
     }
 
-    /* Clean A4 Print Layout for Invoice */
+    /* Invoice entry, preview and A4 output */
+    #view-create-invoice > div {
+      border-color: #cfdae6;
+      box-shadow: 0 12px 36px #10295010;
+    }
+    #view-create-invoice > div > div:first-child {
+      background: linear-gradient(110deg, #102451, #125775);
+      border-bottom: 3px solid #e6a817;
+    }
+    #invoice-entry-form :is(input, select, textarea):not([type=checkbox], [type=radio]) {
+      min-height: 44px;
+      border-color: #b8c8d9;
+    }
+    #invoice-entry-form :is(input, select, textarea):focus-visible {
+      outline: 3px solid #0284c755;
+      outline-offset: 1px;
+    }
+    #view-invoice-preview button { min-height: 44px; }
+    #printable-invoice-area { overflow-wrap: anywhere; }
+    #printable-invoice-area table { font-variant-numeric: tabular-nums; }
+    #printable-invoice-area tbody tr:nth-child(even):not([class*="bg-"]) { background: #f1f6fa; }
+    #printable-invoice-area :is(tr, .grid, p) { break-inside: avoid; }
+
+    @media screen and (max-width: 639px) {
+      #invoice-entry-form { padding: 16px; }
+      #invoice-entry-form :is(input, select, textarea) { font-size: 16px; min-width: 0; }
+      #view-create-invoice > div > div:first-child { flex-wrap: wrap; gap: 8px; padding: 16px; }
+      #view-invoice-preview .no-print button { flex: 1 1 120px; justify-content: center; }
+      #printable-invoice-area:not(.pdf-sheet) { padding: 12px; }
+      #printable-invoice-area:not(.pdf-sheet) :is(th, td) { padding-inline: 5px; }
+      #printable-invoice-area:not(.pdf-sheet) th:first-child { width: 36px; }
+      #printable-invoice-area:not(.pdf-sheet) th:last-child { width: 30%; }
+    }
+    #printable-invoice-area.pdf-sheet {
+      width: 100%; padding: 0; border: 0; box-shadow: none; border-radius: 0;
+    }
+    #printable-invoice-area.pdf-sheet > .flex:first-child { flex-direction: row; }
+    #printable-invoice-area.pdf-sheet > .grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
     @media print {
-      body * {
-        visibility: hidden !important;
+      @page { size: A4 portrait; margin: 10mm; }
+      body:has(#view-invoice-preview:not(.hidden)) :is(#app-shell, main, #view-invoice-preview),
+      body:has(#view-invoice-preview:not(.hidden)) {
+        display: block !important; min-height: 0; max-width: none; padding: 0; margin: 0;
       }
-      #printable-invoice-area, #printable-invoice-area * {
-        visibility: visible !important;
-      }
+      body:has(#view-invoice-preview:not(.hidden)) > :not(#app-shell),
+      #app-shell:has(#view-invoice-preview:not(.hidden)) > :not(main),
+      #view-invoice-preview > :not(#printable-invoice-area) { display: none !important; }
       #printable-invoice-area {
-        position: fixed !important;
-        left: 0 !important;
-        top: 0 !important;
-        width: 100% !important;
-        margin: 0 !important;
-        padding: 16px !important;
-        box-shadow: none !important;
-        border: none !important;
-        background: #ffffff !important;
+        margin: 0 !important; padding: 0; border: none; box-shadow: none; border-radius: 0;
+        print-color-adjust: exact; -webkit-print-color-adjust: exact;
       }
-      .no-print {
-        display: none !important;
-      }
+      #printable-invoice-area > .flex:first-child { flex-direction: row; }
+      #printable-invoice-area > .grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
     }
 
     .invoice-navy {
@@ -1599,7 +1630,9 @@
     }
 
     async function generateInvoicePdfFile(inv) {
-      const element = $("printable-invoice-area");
+      await document.fonts.ready;
+      const element = $("printable-invoice-area").cloneNode(true);
+      element.classList.add("pdf-sheet");
       const safeName = inv.customerName.replace(/[^a-zA-Z0-9]/g, "_");
       const filename = `Invoice_${inv.invoiceNo}_${safeName}.pdf`;
 
@@ -1607,7 +1640,8 @@
         margin: [8, 8, 8, 8],
         filename,
         image: { type: "jpeg", quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" },
+        pagebreak: { mode: ["css"], avoid: ["tr", ".pdf-sheet > .grid"] },
+        html2canvas: { windowWidth: 1024, scale: 2, useCORS: true, backgroundColor: "#ffffff" },
         jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
       };
 

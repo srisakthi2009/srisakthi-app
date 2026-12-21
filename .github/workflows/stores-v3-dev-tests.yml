@@ -71,7 +71,7 @@ jobs:
       - name: Run purchase reversal and cancellation tests (demo project only)
         env:
           CI: 'true'
-        run: npx --no-install firebase emulators:exec --config firebase.stage4-reversal-test.json --project demo-stores-v3 --only firestore "node --test tests/purchase-reversal-rules.test.mjs"
+        run: npx --no-install firebase emulators:exec --config firebase.stage4-reversal-test.json --project demo-stores-v3 --only firestore "node --test --test-concurrency=1 tests/purchase-reversal-rules.test.mjs tests/combined-live-scenario.test.mjs"
       - name: Validate read-only backup envelope
         run: node --test tests/backup-model.test.mjs
   browser:

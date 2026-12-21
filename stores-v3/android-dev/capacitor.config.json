@@ -1,0 +1,13 @@
+{
+  "appId": "com.srisakthi.storesv3.dev",
+  "appName": "Sri Sakthi Stores DEV",
+  "webDir": "www",
+  "server": {
+    "hostname": "localhost",
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

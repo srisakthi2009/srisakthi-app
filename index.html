@@ -785,6 +785,12 @@
           </div>
         </div>
 
+        <details class="rounded-2xl border border-teal-200 bg-teal-50 p-4">
+          <summary class="cursor-pointer font-bold text-teal-900">Technician incentives · 10% <span class="float-right" id="incentive-total"></span></summary>
+          <p class="my-3 text-xs text-slate-700">Paid invoices only · 10% of AMC and accessories by invoice date. Advances and office dues are unchanged.</p>
+          <div id="incentive-list" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 text-sm"></div>
+        </details>
+
         <!-- Technician Handover & Settlement Table -->
         <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
           <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
@@ -1928,7 +1934,7 @@
             <p class="text-xs text-slate-500 truncate">${inv.product} • ${inv.mobile}</p>
           </div>
           <div class="text-right shrink-0">
-            <div class="text-base font-extrabold text-[#0F1E4A]">₹${formatINR(inv.grandTotal)}</div>
+            <div class="text-base font-extrabold text-[#0F1E4A]">₹${formatINR(inv.grandTotal)}${incentivePaise(inv).earned ? `<div class="text-xs font-semibold text-teal-700">Incentive ₹${formatINR(incentivePaise(inv).earned / 100)}</div>` : ""}</div>
             <button type="button" data-inv-id="${inv.invoiceNo}" class="view-tech-inv-btn mt-1.5 px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold transition">
               PDF / WhatsApp
             </button>
@@ -2090,8 +2096,47 @@
       dialog.showModal();
     }
 
+    function incentivePaise(inv) {
+      const charge = key => {
+        const value = Number(inv.charges?.[key]);
+        return inv.paymentStatus === "Paid" && Number.isFinite(value) && value > 0
+          ? Math.round(value * 100) : 0;
+      };
+      const amc = charge("amc"), accessories = charge("accessories");
+      return { amc, accessories, earned: Math.round((amc + accessories) / 10) };
+    }
+
+    function renderIncentives(bills) {
+      const groups = new Map();
+      let total = 0;
+      for (const bill of bills) {
+        const entry = incentivePaise(bill);
+        if (!entry.earned) continue;
+        const name = bill.attendedBy || "Unassigned";
+        const row = groups.get(name) || { amc: 0, accessories: 0, earned: 0 };
+        for (const key of Object.keys(row)) row[key] += entry[key];
+        groups.set(name, row);
+        total += entry.earned;
+      }
+      const money = n => "₹" + formatINR(n / 100);
+      $("incentive-total").textContent = money(total);
+      const list = $("incentive-list");
+      list.replaceChildren();
+      if (!groups.size) list.textContent = "No paid AMC or accessories in this period.";
+      for (const [name, row] of groups) {
+        const card = document.createElement("div");
+        card.className = "rounded-xl border border-teal-100 bg-white p-3";
+        card.innerHTML = `<div class="flex justify-between gap-2 font-bold text-teal-900">
+          <span></span><strong>${money(row.earned)}</strong></div>
+          <div class="mt-1 text-xs text-slate-600">AMC ${money(row.amc)} · Accessories ${money(row.accessories)}</div>`;
+        card.querySelector("span").textContent = name;
+        list.append(card);
+      }
+    }
+
     function renderAdminDashboard() {
       const dateFiltered = getFilteredInvoicesByDate();
+      renderIncentives(dateFiltered);
 
       let totalBilled = 0;
       let paidAmount = 0;
@@ -2263,7 +2308,7 @@
             <div class="text-[11px] font-semibold text-slate-600">${inv.product} • <span class="text-blue-800">${inv.paymentMode}</span></div>
           </td>
           <td class="py-3 px-3 font-bold text-slate-800">${inv.attendedBy}</td>
-          <td class="py-3 px-3 text-right font-extrabold text-[#0F1E4A]">₹${formatINR(inv.grandTotal)}</td>
+          <td class="py-3 px-3 text-right font-extrabold text-[#0F1E4A]">₹${formatINR(inv.grandTotal)}${incentivePaise(inv).earned ? `<div class="text-xs font-semibold text-teal-700">Incentive ₹${formatINR(incentivePaise(inv).earned / 100)}</div>` : ""}</td>
           <td class="py-3 px-3 text-center">
             <button
               type="button"
@@ -2442,7 +2487,7 @@
 
       const headers = [
         "Invoice No", "Date", "Customer Name", "Mobile", "Address", "Product",
-        "Attended By", "Payment Mode", "Customer Status", "Office Handover Status", "Office Received", "Technician Advance",
+        "Attended By", "Payment Mode", "Customer Status", "Office Handover Status", "Office Received", "Technician Advance", "Incentive (10%)",
         "Service Charges", "Spare Cost", "AMC", "Accessories", "Others", "Grand Total", "Remarks"
       ];
 
@@ -2462,7 +2507,7 @@
           inv.paymentMode,
           inv.paymentStatus,
           `"${officeStatus}"`,
-          receivedAmount(inv), advanceAmount(inv),
+          receivedAmount(inv), advanceAmount(inv), incentivePaise(inv).earned / 100,
           c.serviceCharges || 0,
           c.spareCost || 0,
           c.amc || 0,

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {initializeTestEnvironment} from '@firebase/rules-unit-testing';
-import {doc,setDoc,getDoc,collection,getDocs,writeBatch,Timestamp} from 'firebase/firestore';
-import {partDocumentId} from '../src/services/part-model.mjs';
+import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/rules-unit-testing';
+import {doc,setDoc,getDoc,collection,getDocs,writeBatch,Timestamp,query,limit,updateDoc,deleteDoc,serverTimestamp,getDocFromServer,getDocsFromServer} from 'firebase/firestore';
+import {partDocumentId,validatePart} from '../src/services/part-model.mjs';
 import {supplierDocumentId} from '../src/services/purchase-model.mjs';
 import {technicianDocumentId} from '../src/services/technician-model.mjs';
 import {encodeBackupDocument,createBackupEnvelope,verifyBackupEnvelope,recordsDigest} from '../src/services/backup-model.mjs';
@@ -126,5 +126,93 @@ test('Stage 6 synthetic backup restore: empty emulator only, atomic round trip a
      const target=c.firestore();await restore(target,backup);
      assert.equal(await recordsDigest(await readRecords(target)),await recordsDigest(records));
    });
+ }finally{await env.clearFirestore();await env.cleanup()}
+});
+
+// Whole-policy permission matrix for the same rule revision accepted in Stage 5.
+// Only synthetic documents in the fixed local demo emulator are used.
+test('Stage 6 admin-only policy: full collection access matrix, revocation and isolation',async()=>{
+ const env=await initializeTestEnvironment({projectId:PROJECT,firestore:{host:'127.0.0.1',port:8089,rules}});
+ const paths=['parts/P_SECURITY','stockBalances/P_SECURITY','stockMovements/M_SECURITY','suppliers/S_SECURITY','receipts/R_SECURITY','receipts/R_SECURITY/lines/P_SECURITY','receipts/R_SECURITY/lines/P_SECURITY/posting/result','receipts/R_SECURITY/lines/P_SECURITY/reversal/result','technicians/T_SECURITY','issueSlips/I_SECURITY'];
+ const collections=[...new Set(paths.filter(p=>p.split('/').length<6).map(p=>p.split('/').slice(0,-1).join('/')))];
+ const dref=(db,path,org=ORG)=>doc(db,'organizations',org,...path.split('/'));
+ const cref=(db,path,org=ORG)=>collection(db,'organizations',org,...path.split('/'));
+ const roles=[['other-admin','admin',true],['inactive-admin','admin',false],['viewer','viewer',true],['keeper','storekeeper',true],['technician','technician',true],['invalid-role','superadmin',true],['malformed-active','admin','true']];
+ const auth=(uid,provider='password',extra={})=>env.authenticatedContext(uid,{firebase:{sign_in_provider:provider},...extra}).firestore();
+ const readAll=async(db,allowed)=>{
+   const check=allowed?assertSucceeds:assertFails;
+   await check(getDocFromServer(doc(db,'organizations',ORG)));
+   for(const p of paths)await check(getDocFromServer(dref(db,p)));
+   for(const p of collections)await check(getDocsFromServer(query(cref(db,p),limit(100))));
+ };
+ const createPart=(db,uid,sku)=>setDoc(dref(db,'parts/'+partDocumentId(sku)),{
+   ...validatePart({sku,name:'Synthetic only',brand:'TEST',category:'TEST',minStock:0}),
+   createdBy:uid,updatedBy:uid,createdAt:serverTimestamp(),updatedAt:serverTimestamp()
+ });
+ try{
+   await env.clearFirestore();
+   await env.withSecurityRulesDisabled(async c=>{
+     const db=c.firestore();
+     await setDoc(doc(db,'organizations',ORG),{name:'Synthetic'});
+     await setDoc(doc(db,'organizations','other-org'),{name:'Synthetic other'});
+     for(const [uid,role,active] of [[UID,'admin',true],...roles])await setDoc(dref(db,'members/'+uid),{role,active});
+     await setDoc(dref(db,'members/missing-active'),{role:'admin'});
+     await setDoc(dref(db,'members/missing-role'),{active:true});
+     for(const p of paths){
+       await setDoc(dref(db,p),{sentinel:'own'});
+       await setDoc(dref(db,p,'other-org'),{sentinel:'other'});
+     }
+     for(const c of ['invoices','crm','customers','unknownCollection']){
+       await setDoc(doc(db,c,'synthetic'),{sentinel:'root'});
+       await setDoc(dref(db,c+'/synthetic'),{sentinel:'org'});
+     }
+   });
+   const admin=auth(UID);
+   await readAll(admin,true);await readAll(auth('other-admin'),true);
+   await assertSucceeds(createPart(admin,UID,'SECURITY/001'));
+   await assertSucceeds(getDocFromServer(dref(admin,'members/'+UID)));
+   await assertFails(getDocFromServer(dref(admin,'members/other-admin')));
+   await assertFails(getDocsFromServer(query(cref(admin,'members'),limit(1))));
+   await assertFails(updateDoc(dref(admin,'members/'+UID),{role:'viewer'}));
+   await assertFails(setDoc(dref(admin,'members/new-admin'),{role:'admin',active:true}));
+   await assertFails(deleteDoc(dref(admin,'members/other-admin')));
+   await assertFails(updateDoc(doc(admin,'organizations',ORG),{name:'Changed'}));
+   for(const p of collections){
+     await assertFails(getDocsFromServer(cref(admin,p)));
+     await assertFails(getDocsFromServer(query(cref(admin,p),limit(101))));
+     await assertFails(getDocsFromServer(query(cref(admin,p,'other-org'),limit(1))));
+   }
+   await assertFails(getDocFromServer(doc(admin,'organizations','other-org')));
+   for(const p of paths){
+     await assertFails(getDocFromServer(dref(admin,p,'other-org')));
+     await assertFails(updateDoc(dref(admin,p,'other-org'),{sentinel:'changed'}));
+     await assertFails(deleteDoc(dref(admin,p)));
+   }
+   for(const p of ['receipts/R_SECURITY/lines/P_SECURITY/posting','receipts/R_SECURITY/lines/P_SECURITY/reversal'])await assertFails(getDocsFromServer(query(cref(admin,p),limit(1))));
+   for(const c of ['invoices','crm','customers','unknownCollection']){
+      await assertFails(getDocFromServer(doc(admin,c,'synthetic')));
+      await assertFails(getDocFromServer(dref(admin,c+'/synthetic')));
+      await assertFails(setDoc(doc(admin,c,'new'),{sentinel:'write'}));
+      await assertFails(setDoc(dref(admin,c+'/new'),{sentinel:'write'}));
+   }
+   const denied=[
+     ['anonymous',env.unauthenticatedContext().firestore(),UID],
+     ...['inactive-admin','viewer','keeper','technician','invalid-role','malformed-active','missing-active','missing-role','nonmember'].map(u=>[u,auth(u),u]),
+     ['claim-only',auth('claim-user','password',{admin:true,role:'admin'}),'claim-user'],
+     ['wrong-provider',auth(UID,'google.com'),UID]
+   ];
+   for(const [label,db,uid] of denied){
+      await readAll(db,false);
+      await assertFails(createPart(db,uid,'DENIED/'+label.toUpperCase()));
+      await assertFails(setDoc(dref(db,'members/'+uid),{role:'admin',active:true}));
+      for(const p of paths)await assertFails(updateDoc(dref(db,p),{sentinel:'changed'}));
+   }
+   // Revoke a previously authenticated session; subsequent server reads/writes
+   // must respect the current membership, without trusting cached UI state.
+   await env.withSecurityRulesDisabled(async c=>updateDoc(dref(c.firestore(),'members/'+UID),{active:false}));
+   await readAll(admin,false);
+   await assertFails(createPart(admin,UID,'REVOKED'));
+   await assertFails(setDoc(dref(admin,'members/'+UID),{role:'admin',active:true}));
+   await readAll(auth('other-admin'),true);
  }finally{await env.clearFirestore();await env.cleanup()}
 });

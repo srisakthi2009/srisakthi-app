@@ -1,0 +1,61 @@
+name: Stores V3 Android DEV debug build
+on:
+  push:
+    branches: [stores-v3-dev]
+    paths:
+      - 'stores-v3/android-dev/**'
+      - 'stores-v3/stores-v3-dev.html'
+      - '.github/workflows/stores-v3-android-dev.yml'
+permissions:
+  contents: read
+concurrency:
+  group: stores-v3-android-dev
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: stores-v3/android-dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Install pinned packages
+        run: npm install --no-audit --no-fund
+      - name: Bundle accepted development web application
+        run: npm run build
+      - name: Generate Android project and add native file picker
+        run: |
+          npx --no-install cap add android
+          npm run native
+          npx --no-install cap sync android
+      - name: Build development debug APK
+        run: |
+          cd android
+          ./gradlew assembleDebug --no-daemon
+      - name: Verify APK package and signature
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep "package: name='com.srisakthi.storesv3.dev'"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          cp "$APK" stores-v3-dev-debug.apk
+          sha256sum stores-v3-dev-debug.apk > stores-v3-dev-debug.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stores-v3-dev-debug
+          path: |
+            stores-v3/android-dev/stores-v3-dev-debug.apk
+            stores-v3/android-dev/stores-v3-dev-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 14

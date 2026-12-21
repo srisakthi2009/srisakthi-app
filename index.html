@@ -188,7 +188,7 @@
 
         <div class="flex items-center gap-2 shrink-0">
           <!-- Navigation Tabs -->
-          <div id="nav-tabs" class="flex bg-slate-900/50 p-1 rounded-xl border border-white/10">
+          <div id="nav-tabs" class="flex flex-wrap bg-slate-900/50 p-1 rounded-xl border border-white/10">
             <button type="button" data-tab="create-invoice" class="nav-tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition">
               + New Invoice
             </button>
@@ -196,8 +196,9 @@
               My Bills
             </button>
             <button type="button" data-tab="admin-dashboard" id="tab-admin-btn" class="hidden nav-tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition">
-              Accounts & Handover
+              Handover
             </button>
+            <button type="button" data-tab="finance" id="tab-finance" class="hidden nav-tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold">Accounts</button>
             <button type="button" data-tab="pin-settings" id="tab-pins-btn" class="hidden nav-tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition">
               Tech Settings
             </button>
@@ -697,6 +698,60 @@
       </section>
 
       <!-- ==================== VIEW D: ADMIN DAILY ACCOUNTS & OFFICE HANDOVER DASHBOARD ==================== -->
+      <section id="view-finance" class="hidden max-w-5xl mx-auto space-y-4">
+        <style>
+          #view-finance article{background:white;border:1px solid #dae3ec;border-radius:16px;padding:18px}
+          #view-finance h3{font-weight:800;color:#102451;margin-bottom:10px}
+          #view-finance label{display:block;font-size:13px;font-weight:600;min-width:0}
+          #view-finance :is(input,select){display:block;width:100%;background:white;border:1px solid #b6c7d6;border-radius:9px;padding:10px;margin-top:5px;font-size:16px}
+          #view-finance button{background:#135c62;color:white;border-radius:9px;padding:10px 15px;font-weight:600;font-size:14px}
+          #view-finance button:disabled{opacity:.5}
+          #view-finance p{font-size:13px;color:#46576c;margin:7px 0}
+          #view-finance td,#view-finance th{padding:10px;border-bottom:1px solid #dfebee;white-space:nowrap;text-align:left;font-size:13px}
+          #view-finance td:last-child{white-space:normal;min-width:130px;overflow-wrap:anywhere}
+        </style>
+        <div class="rounded-2xl bg-[#102451] text-white p-5 flex items-center justify-between gap-2">
+          <div><div class="text-xs text-amber-300 font-bold tracking-widest">OWNER · ACCOUNTS</div><h2 class="text-xl font-bold">Money in &amp; out</h2></div>
+          <button id="fin-lock" hidden>Lock</button>
+        </div>
+        <article id="fin-gate">
+          <h3 id="fin-title">Owner passphrase</h3>
+          <p>Manual entries are encrypted in this browser only. Keep your passphrase safe. There is no password recovery or cloud sync.</p>
+          <form id="fin-open" class="space-y-3">
+            <label>Owner passphrase (12+ characters)<input type="password" required minlength="12" id="fin-password"></label>
+            <label id="fin-repeat-label">Confirm passphrase<input type="password" id="fin-repeat"></label>
+            <button>Open accounts</button>
+          </form>
+        </article>
+        <div id="fin-body" hidden class="space-y-4">
+          <article>
+            <div class="flex flex-wrap items-end gap-3">
+              <label>From<input type="date" id="fin-from"></label>
+              <label>Through<input type="date" id="fin-to"></label>
+              <button id="fin-all">All dates</button><button id="fin-export">Export CSV</button>
+            </div>
+            <div id="fin-summary" class="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-4"></div>
+            <p>Balances include earlier entries through the end date. Record GPay receipts once. Use Transfer to move a GPay balance into Bank.</p>
+            <p id="fin-check" role="status"></p>
+          </article>
+          <article>
+            <h3>Record a transaction</h3>
+            <p>Choose Invoice receipt to confirm the actual account and date for a settled bill. Only recorded receipts count toward balances.</p>
+            <form id="fin-add" class="grid sm:grid-cols-3 gap-3 items-end">
+              <label>Entry<select id="fin-type"><option>Invoice receipt</option><option>Expense</option><option>Other income</option><option>Transfer</option><option>Opening balance</option></select></label>
+              <label>Date<input required type="date" id="fin-date"></label>
+              <label>Account / From<select id="fin-account"><option>Cash</option><option>GPay</option><option>Bank</option></select></label>
+              <label id="fin-inv-wrap" class="sm:col-span-2">Settled invoice<select id="fin-inv"></select></label>
+              <label id="fin-target-wrap">Transfer to<select id="fin-target"><option>Bank</option><option>Cash</option><option>GPay</option></select></label>
+              <label>Amount (₹)<input type="number" step=".01" min=".01" max="999999999" required id="fin-amount"></label>
+              <label class="sm:col-span-2">Category / details<input maxlength="160" list="fin-choices" id="fin-note" placeholder="e.g. Petrol · Vinoth"><datalist id="fin-choices"><option>Petrol</option><option>Office rent</option><option>Electricity</option><option>Travel</option><option>Courier</option><option>Tools</option><option>Freelancer payment</option></datalist></label>
+              <button>Save entry</button>
+            </form>
+          </article>
+          <article><h3>Freelancers · by invoice date</h3><p>Collection advances and earned incentives are shown separately. No automatic deductions or salary calculations.</p><div id="fin-tech" class="grid sm:grid-cols-2 gap-3"></div></article>
+          <article><h3>Account ledger</h3><p>Scroll across for details. Void preserves the original entry in the history.</p><div class="overflow-x-auto"><table class="w-full"><thead><tr><th>Date</th><th>Entry</th><th>Account</th><th>Amount ₹</th><th>Action</th><th>Details</th></tr></thead><tbody id="fin-rows"></tbody></table></div></article>
+        </div>
+      </section>
       <section id="view-admin-dashboard" class="hidden space-y-6">
         <div class="bg-white p-4 sm:p-5 rounded-3xl shadow-sm border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
@@ -1374,11 +1429,229 @@
       enterAppForRole(selectedRole);
     });
 
+    // Owner cash book. The invoice store is read-only from this module.
+    const finance = (() => {
+      const field = name => $("fin-" + name);
+      const storageKey = "sse_owner_book_v1";
+      const bytes = n => crypto.getRandomValues(new Uint8Array(n));
+      const encode = value => new TextEncoder().encode(value);
+      const money = n => "₹" + formatINR(n / 100);
+      const paise = n => Math.round(n * 100);
+      let key, salt, snapshot, entries = [], generation = 0, busy = false;
+      const allowed = () => currentUserRole === "ADMIN" && !$("view-finance").classList.contains("hidden");
+      function lock() {
+        generation++;
+        key = salt = snapshot = null;
+        entries = [];
+        field("open").reset();
+        field("add").reset();
+        for (const name of ["rows","summary","tech","inv","check"]) field(name).replaceChildren();
+        field("body").hidden = field("lock").hidden = true;
+        field("gate").hidden = false;
+      }
+      function enter() {
+        lock();
+        const exists = !!localStorage.getItem(storageKey);
+        field("title").textContent = exists ? "Unlock your accounts" : "Create your owner passphrase";
+        field("repeat-label").style.display = exists ? "none" : "block";
+        field("repeat").required = !exists;
+        field("date").value = field("to").value = getTodayISO();
+        field("from").value = getTodayISO().slice(0,7) + "-01";
+      }
+      async function save(next) {
+        const session = generation;
+        const iv = bytes(12);
+        const cipher = await crypto.subtle.encrypt({name:"AES-GCM",iv},key,encode(JSON.stringify(next)));
+        const value = JSON.stringify({salt:[...salt],iv:[...iv],data:[...new Uint8Array(cipher)]});
+        if (!allowed() || session !== generation) return;
+        if (localStorage.getItem(storageKey) !== snapshot) {
+          enter();
+          throw Error("Ledger changed in another tab");
+        }
+        localStorage.setItem(storageKey,value);
+        snapshot = value;
+        entries = next;
+      }
+      field("open").onsubmit = async event => {
+        event.preventDefault();
+        if (!allowed() || busy) return;
+        const session = generation;
+        const pass = field("password").value;
+        const raw = localStorage.getItem(storageKey);
+        if (!raw && (pass.trim().length < 12 || pass !== field("repeat").value))
+          return showToast("Enter matching passphrases of at least 12 characters","error");
+        if (!crypto.subtle) return showToast("Open with HTTPS or localhost","error");
+        busy = true;
+        try {
+          const stored = raw && JSON.parse(raw);
+          const s = stored ? new Uint8Array(stored.salt) : bytes(16);
+          const material = await crypto.subtle.importKey("raw",encode(pass),"PBKDF2",false,["deriveKey"]);
+          const derived = await crypto.subtle.deriveKey({name:"PBKDF2",salt:s,iterations:600000,hash:"SHA-256"},material,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+          const data = stored ? JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:new Uint8Array(stored.iv)},derived,new Uint8Array(stored.data)))) : [];
+          if (session !== generation || !allowed()) return;
+          key = derived; salt = s; snapshot = raw; entries = data;
+          if (!raw) await save([]);
+          if (session !== generation) return;
+          field("open").reset();
+          field("gate").hidden = true;
+          field("body").hidden = field("lock").hidden = false;
+          render();
+        } catch {
+          enter();
+          showToast("Unable to unlock. Check passphrase and browser storage.","error");
+        } finally { busy = false; }
+      };
+      field("lock").onclick = enter;
+      window.addEventListener("pagehide",lock);
+      window.addEventListener("pageshow",() => { if (allowed()) enter(); });
+      window.addEventListener("storage",e => { if (allowed() && (!e.key || e.key===storageKey)) enter(); });
+      const inRange = d => (!field("from").value || d >= field("from").value) && (!field("to").value || d <= field("to").value);
+      const findBill = id => allInvoices.find(b => String(b.invoiceNo) === id);
+      function updateForm() {
+        const type = field("type").value;
+        const invoice = type === "Invoice receipt";
+        field("inv-wrap").style.display = invoice ? "block" : "none";
+        field("target-wrap").style.display = type === "Transfer" ? "block" : "none";
+        field("inv").required = invoice;
+        field("amount").readOnly = invoice;
+        field("note").required = ["Expense","Other income"].includes(type);
+        if (invoice) {
+          const bill = findBill(field("inv").value);
+          field("amount").value = bill ? receivedAmount(bill) : "";
+        }
+      }
+      field("type").onchange = () => { field("amount").value = ""; updateForm(); };
+      field("inv").onchange = updateForm;
+      async function commit(next) {
+        if (!allowed() || !key || busy) return;
+        busy = true;
+        try {
+          await save(next);
+          if (!key) return;
+          field("amount").value = field("note").value = "";
+          render();
+          field("check").prepend("Saved on this device. ");
+        } catch { showToast("Could not save. Check storage and reopen accounts.","error"); }
+        finally { busy = false; }
+      }
+      field("add").onsubmit = event => {
+        event.preventDefault();
+        const value = name => field(name).value;
+        const type = value("type"), account = value("account"), date = value("date");
+        const amount = paise(Number(value("amount")));
+        const target = type === "Transfer" ? value("target") : "";
+        const invoice = type === "Invoice receipt" ? value("inv") : "";
+        const note = value("note").trim();
+        if (!Number.isSafeInteger(amount) || amount <= 0 || target === account || date > getTodayISO())
+          return showToast("Check date, amount and transfer accounts","error");
+        if (field("note").required && !note) return showToast("Enter details","error");
+        const active = entries.filter(e => !e.voided);
+        if (type === "Opening balance" && active.some(e => e.type===type && e.account===account))
+          return showToast("This account already has an opening balance","error");
+        if (type === "Invoice receipt") {
+          const bill = findBill(invoice);
+          if (!bill || bill.isoDate > date || amount !== paise(receivedAmount(bill)) || active.some(e => e.invoice === invoice))
+            return showToast("Check invoice, receipt date and amount","error");
+        }
+        commit([...entries,{type,date,account,target,invoice,note,amount}]);
+      };
+      const details = e => [e.invoice && "#" + e.invoice,e.note].filter(Boolean).join(" · ");
+      function render() {
+        if (!allowed() || !key) return;
+        field("from").max = field("to").value;
+        field("to").min = field("from").value;
+        const balances = {Cash:0,GPay:0,Bank:0};
+        let income = 0, expense = 0, conflicts = 0;
+        const posted = new Set();
+        const rows = field("rows");
+        rows.replaceChildren();
+        for (const e of [...entries].reverse().sort((a,b)=>b.date.localeCompare(a.date))) {
+          let mismatch = false;
+          if (!e.voided && e.invoice) {
+            posted.add(e.invoice);
+            const bill = findBill(e.invoice);
+            mismatch = !bill || paise(receivedAmount(bill)) !== e.amount;
+            if (mismatch) conflicts++;
+          }
+          const selected = inRange(e.date);
+          if (!e.voided && (!field("to").value || e.date <= field("to").value)) {
+            balances[e.account] += e.target || e.type==="Expense" ? -e.amount : e.amount;
+            if (e.target) balances[e.target] += e.amount;
+            if (selected && e.type==="Expense") expense += e.amount;
+            if (selected && ["Invoice receipt","Other income"].includes(e.type)) income += e.amount;
+          }
+          if (!selected) continue;
+          const row = rows.insertRow();
+          for (const v of [e.date,e.type,e.account+(e.target?" → "+e.target:""),money(e.amount)]) row.insertCell().textContent=v;
+          const cell = row.insertCell();
+          if (e.voided) { cell.textContent="Voided"; row.style.opacity=".55"; }
+          else {
+            const button = document.createElement("button");
+            button.textContent = mismatch ? "Review / Void" : "Void";
+            button.onclick = () => {
+              if (confirm("Void this entry for "+money(e.amount)+"?")) commit(entries.map(x=>x===e?{...x,voided:new Date().toISOString()}:x));
+            };
+            cell.append(button);
+          }
+          row.insertCell().textContent = details(e);
+        }
+        const select = field("inv"), previous = select.value;
+        select.replaceChildren(new Option("Select invoice",""));
+        const tech = new Map();
+        for (const b of allInvoices) {
+          if (receivedAmount(b)>0 && !posted.has(String(b.invoiceNo)))
+            select.add(new Option("#"+b.invoiceNo+" · "+b.paymentMode+" · "+money(paise(receivedAmount(b))),b.invoiceNo));
+          if (!inRange(b.isoDate) || b.paymentStatus!=="Paid") continue;
+          const name = b.attendedBy || "Unassigned";
+          const totals = tech.get(name) || {advance:0,earned:0,due:0};
+          totals.advance += paise(advanceAmount(b));
+          totals.earned += incentivePaise(b).earned;
+          if (!b.officeReceived) totals.due += paise(b.grandTotal);
+          tech.set(name,totals);
+        }
+        select.value = previous;
+        updateForm();
+        field("check").textContent = (select.length-1)+" settled receipts awaiting entry across all dates. "+(conflicts? conflicts+" changed or missing invoices. Review saved amounts before relying on balances.":"");
+        const summary = field("summary");
+        summary.replaceChildren();
+        for (const [label,n] of Object.entries({Income:income,Expenses:expense,"Net flow":income-expense,...balances})) {
+          const card = document.createElement("div");
+          card.className = "rounded-xl p-3 bg-slate-50 text-sm text-slate-600 break-words";
+          card.textContent = label;
+          const strong = document.createElement("strong");
+          strong.className = "block text-lg "+(label==="Expenses"||n<0?"text-rose-700":"text-teal-800");
+          strong.textContent = money(n); card.append(strong); summary.append(card);
+        }
+        field("tech").textContent = tech.size ? "" : "No paid invoices in this period.";
+        for (const [name,t] of tech) {
+          const card = document.createElement("div");
+          card.className = "rounded-xl bg-slate-50 p-3 font-bold";
+          card.textContent = name;
+          const p = document.createElement("p");
+          p.textContent = "Advance "+money(t.advance)+" · Incentive "+money(t.earned)+" · Due "+money(t.due);
+          card.append(p); field("tech").append(card);
+        }
+      }
+      field("from").onchange = field("to").onchange = render;
+      field("all").onclick = () => { field("from").value = field("to").value = ""; render(); };
+      field("export").onclick = () => {
+        if (!allowed() || !key) return;
+        const data = [["Date","Type","Account","To","Amount INR","Details","Voided at"],
+          ...entries.filter(e=>inRange(e.date)).map(e=>[e.date,e.type,e.account,e.target,e.amount/100,details(e),e.voided||""])];
+        const csv = data.map(row=>row.map(v=>'"'+String(v).replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(",")).join("\r\n");
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
+        link.download = "Owner-ledger-"+getTodayISO()+".csv";
+        link.click(); setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+      };
+      return {enter,lock,render};
+    })();
     function enterAppForRole(role) {
       $("login-screen").classList.add("hidden");
       $("app-shell").classList.remove("hidden");
 
       const isAdmin = role === "ADMIN";
+      $("tab-finance").classList.toggle("hidden",!isAdmin);
       $("nav-user-badge").textContent = isAdmin ? "ADMIN (Office)" : role;
       $("field-attended-by").value = isAdmin ? "Office Admin" : role;
       updateInvoiceNumberFields();
@@ -1399,17 +1672,21 @@
     }
 
     $("logout-btn").addEventListener("click", () => {
+      finance.lock();
       currentUserRole = null;
       $("app-shell").classList.add("hidden");
       $("login-screen").classList.remove("hidden");
     });
 
     function switchTab(tabId) {
+      if (tabId === "finance" && currentUserRole !== "ADMIN") return;
+      finance.lock();
       const views = [
         "view-create-invoice",
         "view-invoice-preview",
         "view-my-invoices",
         "view-admin-dashboard",
+        "view-finance",
         "view-pin-settings"
       ];
       views.forEach(v => $(v).classList.add("hidden"));
@@ -1430,6 +1707,9 @@
       } else if (tabId === "my-invoices") {
         renderTechnicianBills();
         $("view-my-invoices").classList.remove("hidden");
+      } else if (tabId === "finance") {
+        $("view-finance").classList.remove("hidden");
+        finance.enter();
       } else if (tabId === "admin-dashboard") {
         renderAdminDashboard();
         $("view-admin-dashboard").classList.remove("hidden");
@@ -1444,6 +1724,7 @@
     });
 
     function refreshActiveViews() {
+      finance.render();
       if (!$("view-my-invoices").classList.contains("hidden")) renderTechnicianBills();
       if (!$("view-admin-dashboard").classList.contains("hidden")) renderAdminDashboard();
     }
@@ -1605,7 +1886,8 @@
         $("prev-remarks-box").classList.add("hidden");
       }
 
-      ["view-create-invoice", "view-my-invoices", "view-admin-dashboard", "view-pin-settings"].forEach(v =>
+      finance.lock();
+      ["view-finance", "view-create-invoice", "view-my-invoices", "view-admin-dashboard", "view-pin-settings"].forEach(v =>
         $(v).classList.add("hidden")
       );
       $("view-invoice-preview").classList.remove("hidden");

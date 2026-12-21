@@ -47,11 +47,23 @@
       #printable-invoice-area:not(.pdf-sheet) th:first-child { width: 36px; }
       #printable-invoice-area:not(.pdf-sheet) th:last-child { width: 30%; }
     }
+    /* Keep the export origin identical in the live DOM and html2canvas's cloned viewport. */
+    .html2pdf__overlay { width: 1024px !important; left: 0 !important; }
+    .html2pdf__container { left: 0 !important; right: auto !important; margin: 0 !important; }
     #printable-invoice-area.pdf-sheet {
       width: 100%; padding: 0; border: 0; box-shadow: none; border-radius: 0;
     }
     #printable-invoice-area.pdf-sheet > .flex:first-child { flex-direction: row; }
     #printable-invoice-area.pdf-sheet > .grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    /* Measure and capture the same desktop typography on narrow screens. */
+    .pdf-sheet [class~="sm:text-3xl"] { font-size: 30px !important; line-height: 36px !important; }
+    .pdf-sheet [class~="sm:text-lg"] { font-size: 18px !important; line-height: 28px !important; }
+    .pdf-sheet [class~="sm:text-base"] { font-size: 16px !important; line-height: 24px !important; }
+    .pdf-sheet [class~="sm:text-sm"] { font-size: 14px !important; line-height: 20px !important; }
+    .pdf-sheet [class~="sm:text-xs"] { font-size: 12px !important; line-height: 16px !important; }
+    .pdf-sheet [class~="sm:hidden"] { display: none !important; }
+    .pdf-sheet [class~="sm:block"] { display: block !important; }
+    #printable-invoice-area.pdf-sheet th:first-child { padding-inline: 6px; }
     @media print {
       @page { size: A4 portrait; margin: 10mm; }
       body:has(#view-invoice-preview:not(.hidden)) :is(#app-shell, main, #view-invoice-preview),
@@ -100,12 +112,10 @@
       <!-- Brand Header -->
       <div class="bg-[#0F1E4A] p-6 text-white text-center relative">
         <div class="w-20 h-20 bg-white rounded-2xl p-2.5 mx-auto mb-3 shadow-md flex items-center justify-center">
-          <svg viewBox="0 0 100 100" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
-            <path d="M26 12 H76 V25 H39 V43 H62 V56 H26 Z" fill="#C8232C"/>
-            <path d="M62 56 H76 V88 H28 V75 H62 Z" fill="#C8232C"/>
-            <path d="M13 28 H26 V73 H59 V86 H13 Z" fill="#E6A817"/>
-            <path d="M41 26 H87 V71 H74 V39 H41 Z" fill="#E6A817"/>
-          </svg>
+          <svg viewBox="0 0 1600 1600" class="w-full h-full" xmlns="http://www.w3.org/2000/svg" aria-label="Sri Sakthi Electronics">
+                <path fill="#e60019" d="M258 8H1251V191H441V708H1341V1591H348V1408H1158V891H258Z"/>
+                <path fill="#ffce00" d="M8 348H191V1158H708V258H1591V1251H1408V441H891V1341H8Z"/>
+              </svg>
         </div>
         <h1 class="text-xl font-extrabold tracking-wide">SRI SAKTHI ELECTRONICS</h1>
         <p class="text-xs text-amber-300 italic mt-0.5">Haier Exclusive Service Partner • Thanjavur</p>
@@ -170,12 +180,10 @@
       <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0">
           <div class="w-10 h-10 bg-white rounded-xl p-1.5 shrink-0 flex items-center justify-center">
-            <svg viewBox="0 0 100 100" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
-              <path d="M26 12 H76 V25 H39 V43 H62 V56 H26 Z" fill="#C8232C"/>
-              <path d="M62 56 H76 V88 H28 V75 H62 Z" fill="#C8232C"/>
-              <path d="M13 28 H26 V73 H59 V86 H13 Z" fill="#E6A817"/>
-              <path d="M41 26 H87 V71 H74 V39 H41 Z" fill="#E6A817"/>
-            </svg>
+            <svg viewBox="0 0 1600 1600" class="w-full h-full" xmlns="http://www.w3.org/2000/svg" aria-label="Sri Sakthi Electronics">
+                <path fill="#e60019" d="M258 8H1251V191H441V708H1341V1591H348V1408H1158V891H258Z"/>
+                <path fill="#ffce00" d="M8 348H191V1158H708V258H1591V1251H1408V441H891V1341H8Z"/>
+              </svg>
           </div>
           <div class="min-w-0">
             <h1 class="text-sm sm:text-base font-extrabold tracking-wide truncate">SRI SAKTHI ELECTRONICS</h1>
@@ -1947,7 +1955,7 @@
         filename,
         image: { type: "jpeg", quality: 0.98 },
         pagebreak: { mode: ["css"], avoid: ["tr", ".pdf-sheet > .grid"] },
-        html2canvas: { windowWidth: 1024, scale: 2, useCORS: true, backgroundColor: "#ffffff" },
+        html2canvas: { scrollX: 0, scrollY: 0, scale: 2, useCORS: true, backgroundColor: "#ffffff" },
         jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
       };
 

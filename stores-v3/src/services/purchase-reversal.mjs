@@ -28,7 +28,9 @@ export async function reversePurchaseLine(db,uid,{receiptId,sku,operationId},che
  for(let attempt=0;;attempt++){check();try{return await runTransaction(db,async tx=>{
   check();const [rs,ls,os,vs]=await Promise.all([tx.get(rref),tx.get(line),tx.get(orig),tx.get(rev)]);
   if(!rs.exists()||!ls.exists()||!os.exists())throw Error('Posted purchase line required');
-  const r=rs.data(),l=ls.data(),o=os.data();reversed(r);
+  const r=rs.data(),l=ls.data(),o=os.data();
+  if(!['reversing','cancelled'].includes(r.status))throw Error('Receipt is not reversing');
+  reversed(r);
   if(vs.exists()){
    const v=vs.data(),ms=await tx.get(doc(db,'organizations',ORG,'stockMovements',v.movementId));
    if(v.originalMovementId!==o.movementId||!ms.exists()||ms.data().purchaseReversalReceiptId!==receiptId||ms.data().partId!==pid)throw Error('Reversal integrity error');

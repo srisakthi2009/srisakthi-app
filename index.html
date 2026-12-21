@@ -754,7 +754,7 @@
               <span id="kpi-office-settled-count" class="text-[11px] font-extrabold bg-emerald-600 text-white px-2 py-0.5 rounded-full">0 Settled</span>
             </div>
             <div id="kpi-office-settled-amount" class="mt-2 text-2xl font-extrabold text-emerald-900">₹0</div>
-            <p class="text-[11px] text-emerald-700 mt-1 font-medium">Verified & handed over to office</p>
+            <p id="advance-total" class="text-sm font-bold text-amber-900"></p>
           </div>
 
           <div class="bg-rose-50/80 p-4 rounded-2xl shadow-sm border border-rose-200">
@@ -806,6 +806,7 @@
                   <th class="py-3 px-3 text-right font-bold">Accessories (₹)</th>
                   <th class="py-3 px-3 text-right font-bold text-blue-800">Collected (₹)</th>
                   <th class="py-3 px-3 text-right font-bold text-emerald-700">Received at Office (₹)</th>
+                  <th class="py-3 px-3 text-right font-bold text-amber-800">Advance (₹)</th>
                   <th class="py-3 px-3 text-right font-bold text-rose-700">Balance Due from Tech (₹)</th>
                   <th class="py-3 px-4 text-center font-bold">Intimate Tech</th>
                 </tr>
@@ -832,6 +833,7 @@
               <select id="admin-status-filter" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 focus:border-[#0F1E4A] focus:outline-none">
                 <option value="ALL">All Bills</option>
                 <option value="DUE_FROM_TECH">⚠️ Due from Tech (Unsettled)</option>
+                <option value="ADVANCE">Technician Advance</option>
                 <option value="OFFICE_RECEIVED">✅ Received at Office</option>
                 <option value="CUST_PENDING">⏳ Customer Unpaid</option>
               </select>
@@ -1918,7 +1920,7 @@
               </span>
               ${inv.paymentStatus === 'Paid' ? `
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isSettled ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
-                  ${isSettled ? '🏢 Office Received' : '⚠️ Handover Due'}
+                  ${isSettled ? handoverLabel(inv) : '⚠️ Handover Due'}
                 </span>
               ` : ''}
             </div>
@@ -1989,6 +1991,105 @@
       });
     }
 
+    // officeReceived indicates a completed handover. Legacy records have no advance.
+    function advanceAmount(inv) {
+      return inv.paymentStatus === "Paid" && inv.officeReceived
+        ? Number(inv.technicianAdvance || 0) : 0;
+    }
+    function receivedAmount(inv) {
+      return inv.paymentStatus === "Paid" && inv.officeReceived
+        ? (Math.round(inv.grandTotal * 100) - Math.round(advanceAmount(inv) * 100)) / 100 : 0;
+    }
+    function handoverLabel(inv) {
+      const amount = advanceAmount(inv);
+      return amount ? `Received ₹${formatINR(receivedAmount(inv))} · Advance ₹${formatINR(amount)}`
+        : "Received " + (inv.officeReceivedAt || "");
+    }
+
+    function editHandover(inv) {
+      if (currentUserRole !== "ADMIN" || inv.paymentStatus !== "Paid") return;
+      const total = Math.round(inv.grandTotal * 100);
+      const dialog = document.createElement("dialog");
+      dialog.style.cssText = "margin:auto;width:min(92vw,390px);border-radius:18px;padding:22px;color:#102451";
+      dialog.innerHTML = `
+        <form class="space-y-4">
+          <h3 class="font-bold text-lg">Office handover</h3>
+          <p class="text-sm"></p>
+          <div class="flex gap-2">
+            <button type="button" class="rounded-lg bg-emerald-100 flex-1 py-3">All received</button>
+            <button type="button" class="rounded-lg bg-amber-100 flex-1 py-3">Full advance</button>
+          </div>
+          <label class="block font-semibold">Technician advance (₹)
+            <input type="number" inputmode="decimal" min="0" step="0.01" required class="w-full border rounded-lg p-3 mt-1">
+          </label>
+          <output class="block font-bold text-emerald-800"></output>
+          <small class="block">Saving settles this bill and stops handover reminders.</small>
+          <div class="flex gap-3">
+            <button type="button" class="p-3">Cancel</button>
+            <button class="flex-1 bg-blue-900 text-white rounded-lg p-3">Save handover</button>
+          </div>
+          <button type="button" class="text-red-700 font-semibold py-2">Reopen as pending</button>
+        </form>`;
+      const form = dialog.querySelector("form");
+      const [cash, full, cancel, save, reopen] = form.querySelectorAll("button");
+      const input = form.querySelector("input");
+      form.querySelector("p").textContent = `#${inv.invoiceNo} · ${inv.attendedBy} · ₹${formatINR(total / 100)}`;
+      input.max = total / 100;
+      function refresh() {
+        const value = Math.round(input.valueAsNumber * 100);
+        save.disabled = !input.validity.valid || !Number.isSafeInteger(value);
+        form.querySelector("output").textContent = save.disabled ? "Enter a valid amount up to ₹" + formatINR(total / 100)
+          : "Received at office ₹" + formatINR((total - value) / 100);
+      }
+      function selectAmount(amount) { input.value = amount; refresh(); }
+      input.oninput = refresh;
+      cash.onclick = () => selectAmount(0);
+      full.onclick = () => selectAmount(total / 100);
+      cancel.onclick = () => dialog.close();
+      reopen.hidden = !inv.officeReceived;
+      reopen.onclick = () => {
+        if (confirm("Clear this handover and advance and restore the full amount due?")) persist(false);
+      };
+      form.onsubmit = event => {
+        event.preventDefault();
+        refresh();
+        if (!save.disabled) persist(true);
+      };
+      async function persist(settled) {
+        if (currentUserRole !== "ADMIN" || !allInvoices.includes(inv) || inv.paymentStatus !== "Paid") {
+          dialog.close();
+          return showToast("Invoice changed. Open it again.", "error");
+        }
+        const patch = {
+          officeReceived: settled,
+          technicianAdvance: settled ? Math.round(input.valueAsNumber * 100) / 100 : 0,
+          officeReceivedAt: settled ? new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""
+        };
+        form.inert = true;
+        dialog.oncancel = e => e.preventDefault();
+        try {
+          if (db && firebaseUser) {
+            const ref = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${inv.invoiceNo}`);
+            await updateDoc(ref, patch);
+          }
+          const current = allInvoices.find(i => i.invoiceNo === inv.invoiceNo);
+          if (current) Object.assign(current, patch);
+          localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
+          renderAdminDashboard();
+          dialog.close();
+          showToast((settled ? "Handover saved" : "Handover reopened") + (db && firebaseUser ? "" : " (this device only)"), "success");
+        } catch (err) {
+          form.inert = false;
+          dialog.oncancel = null;
+          showToast("Could not confirm save. Check the invoice.", "error");
+        }
+      }
+      selectAmount(advanceAmount(inv));
+      dialog.onclose = () => dialog.remove();
+      document.body.append(dialog);
+      dialog.showModal();
+    }
+
     function renderAdminDashboard() {
       const dateFiltered = getFilteredInvoicesByDate();
 
@@ -1999,6 +2100,7 @@
       let onlineAmount = 0;
 
       let officeSettledAmount = 0;
+      let advanceTotal = 0;
       let officeSettledCount = 0;
       let techDueAmount = 0;
       let techDueCount = 0;
@@ -2021,7 +2123,8 @@
           else onlineAmount += amt;
 
           if (inv.officeReceived === true) {
-            officeSettledAmount += amt;
+            officeSettledAmount += receivedAmount(inv);
+            advanceTotal += advanceAmount(inv);
             officeSettledCount++;
           } else {
             techDueAmount += amt;
@@ -2044,6 +2147,7 @@
 
       $("kpi-office-settled-count").textContent = `${officeSettledCount} Settled`;
       $("kpi-office-settled-amount").textContent = `₹${formatINR(officeSettledAmount)}`;
+      $("advance-total").textContent = `Technician advance ₹${formatINR(advanceTotal)}`;
 
       $("kpi-tech-due-count").textContent = `${techDueCount} Bills Due`;
       $("kpi-tech-due-amount").textContent = `₹${formatINR(techDueAmount)}`;
@@ -2056,6 +2160,7 @@
       const techRows = TECHNICIANS.map(tech => {
         const techBills = dateFiltered.filter(i => i.attendedBy === tech);
         let tService = 0, tAcc = 0, tCollected = 0, tOfficeReceived = 0, tBalanceDue = 0;
+        let tAdvance = 0;
 
         techBills.forEach(b => {
           const c = b.charges || {};
@@ -2066,7 +2171,8 @@
           if (b.paymentStatus === "Paid") {
             tCollected += amt;
             if (b.officeReceived === true) {
-              tOfficeReceived += amt;
+              tOfficeReceived += receivedAmount(b);
+              tAdvance += advanceAmount(b);
             } else {
               tBalanceDue += amt;
             }
@@ -2085,6 +2191,7 @@
             <td class="py-3 px-3 text-right font-medium text-amber-800">₹${formatINR(tAcc)}</td>
             <td class="py-3 px-3 text-right font-bold text-blue-800">₹${formatINR(tCollected)}</td>
             <td class="py-3 px-3 text-right font-bold text-emerald-700">₹${formatINR(tOfficeReceived)}</td>
+            <td class="py-3 px-3 text-right font-bold text-amber-800">₹${formatINR(tAdvance)}</td>
             <td class="py-3 px-3 text-right font-extrabold ${hasDue ? 'text-rose-700' : 'text-slate-400'}">
               ₹${formatINR(tBalanceDue)}
             </td>
@@ -2118,7 +2225,8 @@
 
       const tableBills = dateFiltered.filter(inv => {
         if (statusFilter === "DUE_FROM_TECH" && !(inv.paymentStatus === "Paid" && !inv.officeReceived)) return false;
-        if (statusFilter === "OFFICE_RECEIVED" && !(inv.paymentStatus === "Paid" && inv.officeReceived === true)) return false;
+        if (statusFilter === "ADVANCE" && !advanceAmount(inv)) return false;
+        if (statusFilter === "OFFICE_RECEIVED" && !receivedAmount(inv)) return false;
         if (statusFilter === "CUST_PENDING" && inv.paymentStatus !== "Pending") return false;
 
         if (!query) return true;
@@ -2175,14 +2283,14 @@
               <button
                 type="button"
                 data-office-id="${inv.invoiceNo}"
-                title="Click to confirm amount received at Sri Sakthi Office"
+                  title="Record office receipt or technician advance"
                 class="toggle-office-btn px-2.5 py-1 rounded-full text-[11px] font-extrabold transition ${
                   isOfficeRec
                     ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
                     : 'bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200'
                 }"
               >
-                ${isOfficeRec ? `🏢 Received ${inv.officeReceivedAt || ''}` : '⚠️ Due from Tech'}
+                  ${isOfficeRec ? handoverLabel(inv) + ' · Edit' : 'Received / Advance'}
               </button>
             ` : `
               <span class="text-[11px] text-slate-400 font-semibold">—</span>
@@ -2250,6 +2358,7 @@
         btn.addEventListener("click", async () => {
           const inv = allInvoices.find(i => i.invoiceNo === btn.dataset.toggleId);
           if (!inv) return;
+          if (advanceAmount(inv)) return showToast("Reopen the handover before changing customer payment", "error");
           const nextStatus = inv.paymentStatus === "Paid" ? "Pending" : "Paid";
           inv.paymentStatus = nextStatus;
           if (nextStatus === "Pending") inv.officeReceived = false;
@@ -2274,31 +2383,7 @@
       document.querySelectorAll(".toggle-office-btn").forEach(btn => {
         btn.addEventListener("click", async () => {
           const inv = allInvoices.find(i => i.invoiceNo === btn.dataset.officeId);
-          if (!inv) return;
-          const nextOfficeReceived = !inv.officeReceived;
-          const timeNow = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-          inv.officeReceived = nextOfficeReceived;
-          inv.officeReceivedAt = nextOfficeReceived ? timeNow : "";
-          localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
-          renderAdminDashboard();
-
-          if (db && firebaseUser) {
-            try {
-              const ref = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${inv.invoiceNo}`);
-              await updateDoc(ref, {
-                officeReceived: nextOfficeReceived,
-                officeReceivedAt: nextOfficeReceived ? timeNow : ""
-              });
-            } catch (err) {
-              console.error(err);
-            }
-          }
-          showToast(
-            nextOfficeReceived
-              ? `₹${formatINR(inv.grandTotal)} marked RECEIVED AT OFFICE from ${inv.attendedBy}`
-              : `Invoice #${inv.invoiceNo} marked Pending from ${inv.attendedBy}`,
-            "success"
-          );
+          if (inv) editHandover(inv);
         });
       });
 
@@ -2357,7 +2442,7 @@
 
       const headers = [
         "Invoice No", "Date", "Customer Name", "Mobile", "Address", "Product",
-        "Attended By", "Payment Mode", "Customer Status", "Office Handover Status",
+        "Attended By", "Payment Mode", "Customer Status", "Office Handover Status", "Office Received", "Technician Advance",
         "Service Charges", "Spare Cost", "AMC", "Accessories", "Others", "Grand Total", "Remarks"
       ];
 
@@ -2365,7 +2450,7 @@
         const c = inv.charges || {};
         const officeStatus = inv.paymentStatus !== "Paid"
           ? "N/A (Cust Unpaid)"
-          : (inv.officeReceived ? `Received (${inv.officeReceivedAt || 'Yes'})` : "Pending from Tech");
+          : inv.officeReceived ? (advanceAmount(inv) ? (receivedAmount(inv) ? "Split" : "Advance") : "Received") + " " + (inv.officeReceivedAt || "") : "Pending from Tech";
         return [
           inv.invoiceNo,
           inv.displayDate,
@@ -2377,6 +2462,7 @@
           inv.paymentMode,
           inv.paymentStatus,
           `"${officeStatus}"`,
+          receivedAmount(inv), advanceAmount(inv),
           c.serviceCharges || 0,
           c.spareCost || 0,
           c.amc || 0,

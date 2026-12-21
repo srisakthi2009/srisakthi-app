@@ -123,14 +123,18 @@
       </div>
 
       <!-- Login Form -->
+      <div class="px-6 pt-6 sm:px-8">
+        <button id="owner-google" type="button" class="w-full rounded-xl bg-[#0F1E4A] text-white font-bold py-3 disabled:opacity-50">Owner · Sign in with Google</button>
+        <p class="text-center text-xs text-slate-500 mt-3">Technicians can use their PIN below</p>
+      </div>
       <form id="login-form" class="p-6 sm:p-8 space-y-5">
         <div>
           <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-            Select Role / Technician Name
+            Technician Name
           </label>
           <select id="login-user-select" required class="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-800 focus:border-[#0F1E4A] focus:bg-white focus:outline-none">
-            <option value="">-- Choose Your Name / Admin --</option>
-            <option value="ADMIN" class="font-bold text-blue-900">🏢 ADMIN (Office System Accounts)</option>
+            <option value="">-- Choose Your Name --</option>
+
             <optgroup label="Service Technicians (9)">
               <option value="A Vinoth">👨‍🔧 A Vinoth</option>
               <option value="Shanmugam Deepak">👨‍🔧 Shanmugam Deepak</option>
@@ -159,7 +163,7 @@
             class="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-center text-xl font-bold tracking-[0.5em] text-slate-900 focus:border-[#0F1E4A] focus:bg-white focus:outline-none"
           />
           <p class="text-[11px] text-slate-400 mt-1.5 text-center">
-            Default PIN: <span class="font-semibold text-slate-600">1111</span> (Technicians) • <span class="font-semibold text-slate-600">0000</span> (Admin)
+            Contact the owner if you need a technician PIN.
           </p>
         </div>
 
@@ -1060,7 +1064,7 @@
   <!-- ==================== FIREBASE & APP LOGIC ==================== -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, setPersistence, browserSessionPersistence, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     const TECHNICIANS = [
@@ -1076,7 +1080,7 @@
     ];
 
     const DEFAULT_PINS = {
-      "ADMIN": "0000",
+
       "A Vinoth": "1111",
       "Shanmugam Deepak": "1111",
       "Prabaharan Dhanapal": "1111",
@@ -1266,6 +1270,7 @@
 
         const app = initializeApp(firebaseConfig);
         auth = getAuth(app);
+        await setPersistence(auth, browserSessionPersistence);
         db = getFirestore(app);
 
         if ($("cloud-status-badge")) {
@@ -1284,8 +1289,10 @@
         subscribeToCloudData();
 
         onAuthStateChanged(auth, (user) => {
-          if (user) {
-            firebaseUser = user;
+          firebaseUser = user;
+          if (currentUserRole === "ADMIN" && (!user || user.uid !== ownerUid || !isOwner(user))) {
+            closeOwnerSession();
+
           }
         });
       } catch (err) {
@@ -1417,13 +1424,66 @@
       e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
     });
 
+    const OWNER_EMAIL = "srisakthi.tnj@gmail.com";
+    let ownerUid = null;
+    let ownerBusy = false;
+    function isOwner(user) {
+      return !!user && !user.isAnonymous && user.emailVerified === true &&
+        user.email?.toLowerCase() === OWNER_EMAIL &&
+        user.providerData.some(p => p.providerId === "google.com" && p.email?.toLowerCase() === OWNER_EMAIL);
+    }
+    function closeOwnerSession() {
+      ownerUid = null;
+      currentUserRole = null;
+      finance.lock();
+      $("app-shell").classList.add("hidden");
+      location.reload();
+    }
+    $("owner-google").addEventListener("click", async () => {
+      if (ownerBusy || currentUserRole) return;
+      if (!auth || !db) return showToast("Connect to Firebase to use owner login.", "error");
+      ownerBusy = true;
+      $("owner-google").disabled = true;
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({prompt: "select_account"});
+      let signedIn = false;
+      try {
+        const {user} = await signInWithPopup(auth, provider);
+        signedIn = true;
+        const token = await user.getIdTokenResult();
+        if (auth.currentUser?.uid !== user.uid || !isOwner(user) ||
+            token.signInProvider !== "google.com" || token.claims.email_verified !== true ||
+            token.claims.email?.toLowerCase() !== OWNER_EMAIL) {
+          throw new Error("Owner account required");
+        }
+        ownerUid = user.uid;
+        firebaseUser = user;
+        currentUserRole = "ADMIN";
+        $("login-form").reset();
+        enterAppForRole("ADMIN");
+      } catch (err) {
+        if (signedIn) {
+          ownerUid = currentUserRole = null;
+          try {
+            await signOut(auth);
+            firebaseUser = (await signInAnonymously(auth)).user;
+          } catch { location.reload(); return; }
+        }
+        showToast(signedIn ? "Access denied. Use the verified owner Google account." :
+          "Google sign-in failed: " + (err.code || "try again"), "error");
+      } finally {
+        ownerBusy = false;
+        $("owner-google").disabled = false;
+      }
+    });
+
     $("login-form").addEventListener("submit", (e) => {
       e.preventDefault();
       const selectedRole = $("login-user-select").value;
       const enteredPin = $("login-pin-input").value.trim();
 
-      if (!selectedRole) {
-        showToast("Please select your name or Admin role", "error");
+      if (ownerBusy || currentUserRole || !TECHNICIANS.includes(selectedRole)) {
+        showToast("Choose a technician name.", "error");
         return;
       }
 
@@ -1681,7 +1741,14 @@
       showToast(`Welcome, ${isAdmin ? "Admin" : role}!`, "success");
     }
 
-    $("logout-btn").addEventListener("click", () => {
+    $("logout-btn").addEventListener("click", async () => {
+      if (currentUserRole === "ADMIN") {
+        currentUserRole = ownerUid = null;
+        finance.lock();
+        $("app-shell").classList.add("hidden");
+        try { await signOut(auth); } finally { closeOwnerSession(); }
+        return;
+      }
       finance.lock();
       currentUserRole = null;
       $("app-shell").classList.add("hidden");
@@ -2838,7 +2905,7 @@
     });
 
     function renderPinSettings() {
-      const allAccounts = ["ADMIN", ...TECHNICIANS];
+      const allAccounts = TECHNICIANS;
       const container = $("pin-settings-list");
       container.innerHTML = allAccounts.map(acc => {
         const isTech = acc !== "ADMIN";

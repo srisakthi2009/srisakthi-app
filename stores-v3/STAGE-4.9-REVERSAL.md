@@ -1,0 +1,6 @@
+# Stage 4.9 — Purchase cancellation / reversal (development candidate)
+Use stage4-purchase-reversal-dev.html with firebase/firestore.stage4.9.draft.rules only. No actual Firebase rules are deployed. Development project and demo emulator only.
+
+Start cancellation with an immutable reason. Draft or finalized receipt becomes reversing and is frozen against new drafts/posting. For each previously posted line, create exactly one compensating full-quantity stock OUT, linked to the original purchase movement; immutable reversal marker, receipt count, movement and balance are all in the same transaction. Original receipt and ledger remain. Partial draft: only posted lines need reversal. Insufficient stock blocks reversal until sufficient quantity is available. Once all posted lines are reversed, finish cancellation. Empty draft can close without stock movements.
+
+Cancellation cannot be reopened. Per-line reversals are not an all-or-nothing transaction for a whole receipt; connection interruption may leave the receipt in reversing status until resumed. No costing/accounting journal adjustment, no partial-quantity supplier return, no production CRM or invoice integration. No live browser acceptance done.

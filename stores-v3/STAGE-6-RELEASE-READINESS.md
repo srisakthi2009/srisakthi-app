@@ -15,7 +15,7 @@ Scope: use stores-v3-dev and srisakthi-stores-dev only. Do not merge to main, de
 | Gate | Status | Evidence/acceptance |
 |---|---|---|
 | Development baseline | Passed | Stage 5 operator screenshots and CI |
-| Restore rehearsal | Pending | Recover only synthetic allowlisted records to a local isolated emulator; verify complete reconciliation |
+| Restore rehearsal | Passed (synthetic fixture only) | CI 50820418611: 16 records, two empty-emulator restore rounds, exact digest and ledger/purchase/technician reconciliation; invalid attempts rejected. Live recovery still unverified. |
 | Concurrency/security | Pending release review | Emulator deny tests and real deployment rules parity; unauthorized, inactive and privilege escalation checks; decide role model |
 | Mobile operational QA | Partial | Confirm file contents, CSV import, purchase/reversal, technician issue/return, network loss, retry, rotation/back/keyboard |
 | Release signing | Pending | Owner-approved key custody; stable package/signing, upgrade path and signed artifact verification |
@@ -36,3 +36,6 @@ Scope: use stores-v3-dev and srisakthi-stores-dev only. Do not merge to main, de
 - Decide hosting/distribution, stable release signing, backup frequency/retention and recovery targets; review quotas and costs before selecting any paid services.
 - Keep Invoice and CRM independent. Future linkage is separate scope.
 - Launch only after sign-off; otherwise retain development mode and test records.
+
+## Stage 6.1 executed evidence
+Run 50820418611 passed both business/security and browser jobs. Business/security logs show 285 tests passed, zero failed, including the named synthetic restore subtest in tests/combined-live-scenario.test.mjs (commit dcd620412693f0490e4d987c13a4de66afdce478). The fixture-only test uses fixed loopback emulator host 127.0.0.1:8089 and demo-stores-v3, runs the existing combined scenario, captures 16 records, clears disposable synthetic state, verifies the backup and reconciliation, restores in one emulator batch, verifies exact digest/count and missing member credentials, rejects a repeat into nonempty target, tests bad checksum, mismatched balance, duplicate path, forbidden path, missing receipt parent and pre-commit interruption, then repeats the restore from empty. This does not restore the user's saved 20-document file, test a general-purpose recovery tool, or establish production disaster recovery. No live database was accessed or changed.

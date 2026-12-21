@@ -75,7 +75,7 @@ jobs:
       - name: Validate read-only backup envelope
         run: node --test tests/backup-model.test.mjs
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     defaults:
       run:

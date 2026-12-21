@@ -1,0 +1,3043 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SRI SAKTHI ELECTRONICS - Service Invoice & Accounts CRM</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+
+    /* Invoice entry, preview and A4 output */
+    #view-create-invoice > div {
+      border-color: #cfdae6;
+      box-shadow: 0 12px 36px #10295010;
+    }
+    #view-create-invoice > div > div:first-child {
+      background: linear-gradient(110deg, #102451, #125775);
+      border-bottom: 3px solid #e6a817;
+    }
+    #invoice-entry-form :is(input, select, textarea):not([type=checkbox], [type=radio]) {
+      min-height: 44px;
+      border-color: #b8c8d9;
+    }
+    #invoice-entry-form :is(input, select, textarea):focus-visible {
+      outline: 3px solid #0284c755;
+      outline-offset: 1px;
+    }
+    #view-invoice-preview button { min-height: 44px; }
+    #printable-invoice-area { overflow-wrap: anywhere; }
+    #printable-invoice-area table { font-variant-numeric: tabular-nums; }
+    #printable-invoice-area tbody tr:nth-child(even):not([class*="bg-"]) { background: #f1f6fa; }
+    #printable-invoice-area :is(tr, .grid, p) { break-inside: avoid; }
+
+    @media screen and (max-width: 639px) {
+      #invoice-entry-form { padding: 16px; }
+      #invoice-entry-form :is(input, select, textarea) { font-size: 16px; min-width: 0; }
+      #view-create-invoice > div > div:first-child { flex-wrap: wrap; gap: 8px; padding: 16px; }
+      #view-invoice-preview .no-print button { flex: 1 1 120px; justify-content: center; }
+      #printable-invoice-area:not(.pdf-sheet) { padding: 12px; }
+      #printable-invoice-area:not(.pdf-sheet) :is(th, td) { padding-inline: 5px; }
+      #printable-invoice-area:not(.pdf-sheet) th:first-child { width: 36px; }
+      #printable-invoice-area:not(.pdf-sheet) th:last-child { width: 30%; }
+    }
+    /* Keep the export origin identical in the live DOM and html2canvas's cloned viewport. */
+    .html2pdf__overlay { width: 1024px !important; left: 0 !important; }
+    .html2pdf__container { left: 0 !important; right: auto !important; margin: 0 !important; }
+    #printable-invoice-area.pdf-sheet {
+      width: 100%; padding: 0; border: 0; box-shadow: none; border-radius: 0;
+    }
+    #printable-invoice-area.pdf-sheet > .flex:first-child { flex-direction: row; }
+    #printable-invoice-area.pdf-sheet > .grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    /* Measure and capture the same desktop typography on narrow screens. */
+    .pdf-sheet [class~="sm:text-3xl"] { font-size: 30px !important; line-height: 36px !important; }
+    .pdf-sheet [class~="sm:text-lg"] { font-size: 18px !important; line-height: 28px !important; }
+    .pdf-sheet [class~="sm:text-base"] { font-size: 16px !important; line-height: 24px !important; }
+    .pdf-sheet [class~="sm:text-sm"] { font-size: 14px !important; line-height: 20px !important; }
+    .pdf-sheet [class~="sm:text-xs"] { font-size: 12px !important; line-height: 16px !important; }
+    .pdf-sheet [class~="sm:hidden"] { display: none !important; }
+    .pdf-sheet [class~="sm:block"] { display: block !important; }
+    #printable-invoice-area.pdf-sheet th:first-child { padding-inline: 6px; }
+    @media print {
+      @page { size: A4 portrait; margin: 10mm; }
+      body:has(#view-invoice-preview:not(.hidden)) :is(#app-shell, main, #view-invoice-preview),
+      body:has(#view-invoice-preview:not(.hidden)) {
+        display: block !important; min-height: 0; max-width: none; padding: 0; margin: 0;
+      }
+      body:has(#view-invoice-preview:not(.hidden)) > :not(#app-shell),
+      #app-shell:has(#view-invoice-preview:not(.hidden)) > :not(main),
+      #view-invoice-preview > :not(#printable-invoice-area) { display: none !important; }
+      #printable-invoice-area {
+        margin: 0 !important; padding: 0; border: none; box-shadow: none; border-radius: 0;
+        print-color-adjust: exact; -webkit-print-color-adjust: exact;
+      }
+      #printable-invoice-area > .flex:first-child { flex-direction: row; }
+      #printable-invoice-area > .grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    }
+
+    .invoice-navy {
+      background-color: #0F1E4A;
+    }
+    .invoice-navy-text {
+      color: #0F1E4A;
+    }
+    .invoice-gold-border {
+      border-color: #E6A817;
+    }
+    .invoice-red-border {
+      border-color: #C8232C;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast / Message Notification Banner -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Loading Overlay -->
+  <div id="loading-overlay" class="fixed inset-0 bg-slate-900/70 backdrop-blur-xs z-50 flex flex-col items-center justify-center text-white">
+    <div class="w-12 h-12 border-4 border-amber-400 border-t-transparent rounded-full animate-spin mb-3"></div>
+    <p id="loading-text" class="text-sm font-semibold tracking-wide">Connecting Sri Sakthi Cloud...</p>
+  </div>
+
+  <!-- ==================== 1. LOGIN SCREEN ==================== -->
+  <div id="login-screen" class="hidden min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-100 via-blue-50 to-amber-50">
+    <div class="bg-white rounded-3xl shadow-xl border border-slate-200 max-w-md w-full overflow-hidden">
+      <!-- Brand Header -->
+      <div class="bg-[#0F1E4A] p-6 text-white text-center relative">
+        <div class="w-20 h-20 bg-white rounded-2xl p-2.5 mx-auto mb-3 shadow-md flex items-center justify-center">
+          <svg viewBox="0 0 1600 1600" class="w-full h-full" xmlns="http://www.w3.org/2000/svg" aria-label="Sri Sakthi Electronics">
+                <path fill="#e60019" d="M258 8H1251V191H441V708H1341V1591H348V1408H1158V891H258Z"/>
+                <path fill="#ffce00" d="M8 348H191V1158H708V258H1591V1251H1408V441H891V1341H8Z"/>
+              </svg>
+        </div>
+        <h1 class="text-xl font-extrabold tracking-wide">SRI SAKTHI ELECTRONICS</h1>
+        <p class="text-xs text-amber-300 italic mt-0.5">Haier Exclusive Service Partner • Thanjavur</p>
+        <div class="h-1 w-24 bg-gradient-to-r from-[#C8232C] via-[#E6A817] to-[#C8232C] mx-auto mt-3 rounded-full"></div>
+      </div>
+
+      <!-- Login Form -->
+      <form id="login-form" class="p-6 sm:p-8 space-y-5">
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+            Select Role / Technician Name
+          </label>
+          <select id="login-user-select" required class="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-800 focus:border-[#0F1E4A] focus:bg-white focus:outline-none">
+            <option value="">-- Choose Your Name / Admin --</option>
+            <option value="ADMIN" class="font-bold text-blue-900">🏢 ADMIN (Office System Accounts)</option>
+            <optgroup label="Service Technicians (9)">
+              <option value="A Vinoth">👨‍🔧 A Vinoth</option>
+              <option value="Shanmugam Deepak">👨‍🔧 Shanmugam Deepak</option>
+              <option value="Prabaharan Dhanapal">👨‍🔧 Prabaharan Dhanapal</option>
+              <option value="Arun Muruganandham">👨‍🔧 Arun Muruganandham</option>
+              <option value="Balamurugan Pachaivelan">👨‍🔧 Balamurugan Pachaivelan</option>
+              <option value="Mariyaprakasam Ebienesr">👨‍🔧 Mariyaprakasam Ebienesr</option>
+              <option value="NANDHA KUMAR">👨‍🔧 NANDHA KUMAR</option>
+              <option value="Balakrishna">👨‍🔧 Balakrishna</option>
+              <option value="GS">👨‍🔧 GS</option>
+            </optgroup>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+            4-Digit Access PIN
+          </label>
+          <input
+            type="password"
+            id="login-pin-input"
+            inputmode="numeric"
+            maxlength="4"
+            placeholder="••••"
+            required
+            class="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-center text-xl font-bold tracking-[0.5em] text-slate-900 focus:border-[#0F1E4A] focus:bg-white focus:outline-none"
+          />
+          <p class="text-[11px] text-slate-400 mt-1.5 text-center">
+            Default PIN: <span class="font-semibold text-slate-600">1111</span> (Technicians) • <span class="font-semibold text-slate-600">0000</span> (Admin)
+          </p>
+        </div>
+
+        <button
+          type="submit"
+          class="w-full py-3.5 rounded-xl bg-[#0F1E4A] hover:bg-[#1a3175] text-white font-bold text-sm tracking-wide shadow-md transition active:scale-[0.99]"
+        >
+          LOGIN TO CRM PORTAL →
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 2. MAIN APP SHELL ==================== -->
+  <div id="app-shell" class="hidden flex-1 flex flex-col">
+    <!-- Top Navigation Bar -->
+    <header class="bg-[#0F1E4A] text-white shadow-md sticky top-0 z-30 no-print">
+      <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 bg-white rounded-xl p-1.5 shrink-0 flex items-center justify-center">
+            <svg viewBox="0 0 1600 1600" class="w-full h-full" xmlns="http://www.w3.org/2000/svg" aria-label="Sri Sakthi Electronics">
+                <path fill="#e60019" d="M258 8H1251V191H441V708H1341V1591H348V1408H1158V891H258Z"/>
+                <path fill="#ffce00" d="M8 348H191V1158H708V258H1591V1251H1408V441H891V1341H8Z"/>
+              </svg>
+          </div>
+          <div class="min-w-0">
+            <h1 class="text-sm sm:text-base font-extrabold tracking-wide truncate">SRI SAKTHI ELECTRONICS</h1>
+            <div class="flex items-center gap-2 text-xs text-amber-300">
+              <span id="nav-user-badge" class="font-semibold truncate">User</span>
+              <span class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <!-- Navigation Tabs -->
+          <div id="nav-tabs" class="flex flex-wrap bg-slate-900/50 p-1 rounded-xl border border-white/10">
+            <button type="button" data-tab="create-invoice" class="nav-tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition">
+              + New Invoice
+            </button>
+            <button type="button" data-tab="my-invoices" id="tab-my-invoices-btn" class="nav-tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition">
+              My Bills
+            </button>
+            <button type="button" data-tab="admin-dashboard" id="tab-admin-btn" class="hidden nav-tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition">
+              Handover
+            </button>
+            <button type="button" data-tab="finance" id="tab-finance" class="hidden nav-tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold">Accounts</button>
+            <button type="button" data-tab="pin-settings" id="tab-pins-btn" class="hidden nav-tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition">
+              Tech Settings
+            </button>
+          </div>
+
+          <button
+            type="button"
+            id="logout-btn"
+            title="Switch User / Logout"
+            class="px-3 py-2 rounded-xl bg-rose-600/90 hover:bg-rose-600 text-white text-xs font-bold transition"
+          >
+            Exit
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Workspace Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6">
+
+      <!-- ==================== VIEW A: CREATE INVOICE FORM ==================== -->
+      <section id="view-create-invoice" class="max-w-3xl mx-auto">
+        <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="bg-gradient-to-r from-[#0F1E4A] to-[#1e3a8a] px-6 py-4 text-white flex items-center justify-between">
+            <div>
+              <h2 class="text-lg font-extrabold tracking-wide">GENERATE SERVICE INVOICE</h2>
+              <p class="text-xs text-blue-200">Fill customer & service charges below</p>
+            </div>
+            <div class="text-right">
+              <span class="text-[10px] uppercase tracking-wider text-amber-300 block font-bold">Auto Invoice No</span>
+              <span id="form-invoice-no-badge" class="text-lg font-extrabold text-white">0001</span>
+            </div>
+          </div>
+
+          <form id="invoice-entry-form" class="p-5 sm:p-7 space-y-6">
+            <!-- Section 1: Auto Metadata (Locked) -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-400">Invoice No (Auto)</label>
+                <input type="text" id="field-invoice-no" readonly class="mt-1 w-full bg-slate-200/70 rounded-xl px-3 py-2 text-sm font-extrabold text-[#0F1E4A] cursor-not-allowed" value="0001" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-400">Date (Auto Today)</label>
+                <input type="text" id="field-invoice-date" readonly class="mt-1 w-full bg-slate-200/70 rounded-xl px-3 py-2 text-sm font-bold text-slate-700 cursor-not-allowed" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-400">Attended By (Locked)</label>
+                <input type="text" id="field-attended-by" readonly class="mt-1 w-full bg-amber-100/80 border border-amber-300 rounded-xl px-3 py-2 text-sm font-extrabold text-amber-950 cursor-not-allowed" />
+              </div>
+            </div>
+
+            <!-- Section 2: Customer & Product Details -->
+            <div>
+              <h3 class="text-xs font-extrabold uppercase tracking-wider text-[#0F1E4A] border-b border-slate-200 pb-2 mb-4">
+                Customer & Product Details
+              </h3>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Customer Name <span class="text-rose-500">*</span></label>
+                  <input type="text" id="field-cust-name" required placeholder="Enter customer full name" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium focus:border-[#0F1E4A] focus:outline-none" />
+                </div>
+
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Mobile Number (10 Digits Only) <span class="text-rose-500">*</span></label>
+                  <input
+                    type="text"
+                    id="field-cust-mobile"
+                    inputmode="numeric"
+                    maxlength="10"
+                    required
+                    placeholder="e.g. 9876543210"
+                    class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-bold tracking-wider focus:border-[#0F1E4A] focus:outline-none"
+                  />
+                </div>
+
+                <div class="sm:col-span-2">
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Customer Address <span class="text-rose-500">*</span></label>
+                  <input type="text" id="field-cust-address" required placeholder="Door No, Street, Area, Thanjavur" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium focus:border-[#0F1E4A] focus:outline-none" />
+                </div>
+
+                <div>
+                  <label for="field-brand" class="block text-xs font-bold text-slate-700 mb-1">Brand <span class="text-rose-500">*</span></label>
+                  <select id="field-brand" required class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-800 focus:border-[#0F1E4A] focus:outline-none">
+                    <option value="">-- Select Brand --</option>
+                    <option value="Haier">Haier</option>
+                    <option value="Others">Others</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label for="field-product" class="block text-xs font-bold text-slate-700 mb-1">Product <span class="text-rose-500">*</span></label>
+                  <select id="field-product" required class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-800 focus:border-[#0F1E4A] focus:outline-none">
+                    <option value="">-- Select Product --</option>
+                    <option value="Commercial AC">Commercial AC</option>
+                    <option value="Drum Washing Machine">Drum Washing Machine</option>
+                    <option value="Freezer">Freezer</option>
+                    <option value="Home Air Conditioner">Home Air Conditioner</option>
+                    <option value="Intelligent Robot">Intelligent Robot</option>
+                    <option value="Micro-wave Oven">Micro-wave Oven</option>
+                    <option value="Refrigerator">Refrigerator</option>
+                    <option value="Small Appliances">Small Appliances</option>
+                    <option value="Washing Machine">Washing Machine</option>
+                    <option value="Water Heater">Water Heater</option>
+                    <option value="Other's">Other's</option>
+                    <option value="TV">TV</option>
+                    <option value="Chimney">Chimney</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Payment Mode <span class="text-rose-500">*</span></label>
+                  <div class="grid grid-cols-2 gap-2.5 mt-1">
+                    <label class="cursor-pointer">
+                      <input type="radio" name="paymentMode" value="Cash" checked class="peer sr-only" />
+                      <div class="rounded-xl border-2 border-slate-200 py-2.5 text-center text-sm font-bold text-slate-600 peer-checked:border-[#0F1E4A] peer-checked:bg-[#0F1E4A] peer-checked:text-white transition">
+                        💵 Cash
+                      </div>
+                    </label>
+                    <label class="cursor-pointer">
+                      <input type="radio" name="paymentMode" value="Online" class="peer sr-only" />
+                      <div class="rounded-xl border-2 border-slate-200 py-2.5 text-center text-sm font-bold text-slate-600 peer-checked:border-[#0F1E4A] peer-checked:bg-[#0F1E4A] peer-checked:text-white transition">
+                        📱 Online
+                      </div>
+                    </label>
+                  </div>
+                </div>
+
+                <!-- Payment Collection Status -->
+                <div class="sm:col-span-2">
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Customer Payment Status</label>
+                  <div class="grid grid-cols-2 gap-2.5">
+                    <label class="cursor-pointer">
+                      <input type="radio" name="paymentStatus" value="Paid" checked class="peer sr-only" />
+                      <div class="rounded-xl border border-slate-200 py-2 text-center text-xs sm:text-sm font-bold text-slate-600 peer-checked:border-emerald-600 peer-checked:bg-emerald-50 peer-checked:text-emerald-800 transition">
+                        ✅ Paid (Received from Customer)
+                      </div>
+                    </label>
+                    <label class="cursor-pointer">
+                      <input type="radio" name="paymentStatus" value="Pending" class="peer sr-only" />
+                      <div class="rounded-xl border border-slate-200 py-2 text-center text-xs sm:text-sm font-bold text-slate-600 peer-checked:border-rose-600 peer-checked:bg-rose-50 peer-checked:text-rose-800 transition">
+                        ⏳ Pending (Customer Yet to Pay)
+                      </div>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Section 3: Description of Service / Charges -->
+            <div>
+              <div class="flex items-center justify-between border-b border-slate-200 pb-2 mb-3">
+                <h3 class="text-xs font-extrabold uppercase tracking-wider text-[#0F1E4A]">
+                  Description of Service / Charges
+                </h3>
+                <span class="text-[11px] font-semibold text-slate-400">Max 5 digits per field</span>
+              </div>
+
+              <div class="border border-slate-300 rounded-2xl overflow-hidden">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="bg-[#0F1E4A] text-white text-xs uppercase">
+                      <th class="py-2.5 px-3 w-12 text-center">S.No</th>
+                      <th class="py-2.5 px-3">Description</th>
+                      <th class="py-2.5 px-3 w-36 sm:w-44 text-right">Amount (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-200 text-sm">
+                    <tr>
+                      <td class="py-2.5 px-3 text-center font-semibold text-slate-500">1</td>
+                      <td class="py-2.5 px-3 font-semibold text-slate-800">Service Charges</td>
+                      <td class="py-2 px-3">
+                        <input type="text" inputmode="numeric" maxlength="5" data-charge="serviceCharges" placeholder="0" class="charge-input w-full text-right font-bold text-slate-900 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 focus:border-[#0F1E4A] focus:bg-white focus:outline-none" />
+                      </td>
+                    </tr>
+                    <tr>
+                      <td class="py-2.5 px-3 text-center font-semibold text-slate-500">2</td>
+                      <td class="py-2.5 px-3 font-semibold text-slate-800">Spare Cost</td>
+                      <td class="py-2 px-3">
+                        <input type="text" inputmode="numeric" maxlength="5" data-charge="spareCost" placeholder="0" class="charge-input w-full text-right font-bold text-slate-900 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 focus:border-[#0F1E4A] focus:bg-white focus:outline-none" />
+                      </td>
+                    </tr>
+                    <tr>
+                      <td class="py-2.5 px-3 text-center font-semibold text-slate-500">3</td>
+                      <td class="py-2.5 px-3 font-semibold text-slate-800">AMC</td>
+                      <td class="py-2 px-3">
+                        <input type="text" inputmode="numeric" maxlength="5" data-charge="amc" placeholder="0" class="charge-input w-full text-right font-bold text-slate-900 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 focus:border-[#0F1E4A] focus:bg-white focus:outline-none" />
+                      </td>
+                    </tr>
+                    <tr>
+                      <td class="py-2.5 px-3 text-center font-semibold text-slate-500">4</td>
+                      <td class="py-2.5 px-3 font-semibold text-slate-800">Accessories</td>
+                      <td class="py-2 px-3">
+                        <input type="text" inputmode="numeric" maxlength="5" data-charge="accessories" placeholder="0" class="charge-input w-full text-right font-bold text-slate-900 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 focus:border-[#0F1E4A] focus:bg-white focus:outline-none" />
+                      </td>
+                    </tr>
+                    <tr>
+                      <td class="py-2.5 px-3 text-center font-semibold text-slate-500">5</td>
+                      <td class="py-2.5 px-3 font-semibold text-slate-800">Others</td>
+                      <td class="py-2 px-3">
+                        <input type="text" inputmode="numeric" maxlength="5" data-charge="others" placeholder="0" class="charge-input w-full text-right font-bold text-slate-900 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 focus:border-[#0F1E4A] focus:bg-white focus:outline-none" />
+                      </td>
+                    </tr>
+                  </tbody>
+                  <tfoot>
+                    <tr class="bg-slate-100 border-t-2 border-slate-300">
+                      <td colspan="2" class="py-3 px-4 text-right font-extrabold text-sm sm:text-base text-[#0F1E4A]">
+                        GRAND TOTAL (₹)
+                      </td>
+                      <td class="py-3 px-4 text-right font-extrabold text-lg sm:text-xl text-[#0F1E4A]" id="form-grand-total">
+                        ₹0
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+
+            <!-- Section 4: Remarks (Max 30 Words) -->
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="text-xs font-bold text-slate-700">Remarks / Service Note (Optional)</label>
+                <span id="remarks-word-counter" class="text-[11px] font-bold text-slate-500">0 / 30 words</span>
+              </div>
+              <textarea
+                id="field-remarks"
+                rows="2"
+                placeholder="Any specific note for customer (maximum 30 words)..."
+                class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-medium focus:border-[#0F1E4A] focus:outline-none"
+              ></textarea>
+            </div>
+
+            <!-- Submit Button -->
+            <button
+              type="submit"
+              class="w-full py-4 rounded-2xl bg-gradient-to-r from-[#0F1E4A] to-[#1e3a8a] hover:from-[#162b69] hover:to-[#2547a8] text-white font-extrabold text-base tracking-wide shadow-lg transition active:scale-[0.99]"
+            >
+              GENERATE INVOICE & PREVIEW →
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW B: INVOICE PREVIEW & WHATSAPP PDF SHARE ==================== -->
+      <section id="view-invoice-preview" class="hidden max-w-3xl mx-auto space-y-4">
+        <!-- Action Bar -->
+        <div class="bg-white p-3.5 sm:p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-3 no-print">
+          <button
+            type="button"
+            id="back-from-preview-btn"
+            class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold transition flex items-center gap-1.5"
+          >
+            ← Back
+          </button>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- Primary: Official Office WhatsApp Cloud API -->
+            <button
+              type="button"
+              id="whatsapp-official-api-btn"
+              class="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-extrabold shadow-md transition flex items-center gap-2 border border-emerald-400/40"
+            >
+              <span>🏢 Send Official Office Bill</span>
+            </button>
+
+            <!-- Secondary: Direct Customer WhatsApp Message -->
+            <button
+              type="button"
+              id="whatsapp-direct-msg-btn"
+              class="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm transition flex items-center gap-1.5"
+            >
+              <span>💬 WhatsApp Text</span>
+            </button>
+
+            <!-- Download PDF -->
+            <button
+              type="button"
+              id="download-pdf-btn"
+              class="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs sm:text-sm font-bold shadow-sm transition flex items-center gap-1.5"
+            >
+              <span>📄 Download PDF</span>
+            </button>
+
+            <!-- Share PDF File -->
+            <button
+              type="button"
+              id="whatsapp-pdf-share-btn"
+              class="px-3.5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-bold shadow-sm transition flex items-center gap-1.5"
+            >
+              <span>📤 Share PDF</span>
+            </button>
+
+            <!-- Print -->
+            <button
+              type="button"
+              onclick="window.print()"
+              class="px-4 py-2.5 rounded-xl bg-[#0F1E4A] hover:bg-[#1e3a8a] text-white text-xs sm:text-sm font-bold shadow-sm transition flex items-center gap-1.5"
+            >
+              <span>🖨️ Print</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Instant 1-Time Mobile Activation Box (Shows only if token is missing on mobile) -->
+        <div id="mobile-quick-activate-box" class="hidden bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 shadow-md no-print space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h4 class="text-xs sm:text-sm font-extrabold text-amber-950">🔑 1-Time Mobile Office API Activation</h4>
+            <span class="text-[10px] font-bold bg-amber-200 text-amber-900 px-2 py-0.5 rounded-full">One-Time Only</span>
+          </div>
+          <p class="text-xs text-amber-900">
+            Admin வாட்ஸ்அப்பில் அனுப்பிய <strong>Access Token (EAAB...)</strong> அல்லது <strong>Setup Link</strong>-ஐ கீழே Paste செய்து <strong>Activate</strong> அழுத்துங்கள்:
+          </p>
+          <div class="flex gap-2">
+            <input
+              type="text"
+              id="quick-mobile-token-input"
+              placeholder="Paste EAAB... Token or Setup Link here"
+              class="flex-1 rounded-xl border border-amber-400 bg-white px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none"
+            />
+            <button
+              type="button"
+              id="quick-mobile-activate-btn"
+              class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shrink-0"
+            >
+              Activate & Send
+            </button>
+          </div>
+        </div>
+
+        <!-- A4 Formatted Invoice Sheet -->
+        <div id="printable-invoice-area" class="bg-white rounded-2xl shadow-lg border border-slate-200 p-5 sm:p-10 text-slate-900">
+          <div class="flex flex-col sm:flex-row items-center justify-between gap-4 pb-4">
+            <div class="w-24 h-24 shrink-0 flex items-center justify-center bg-white">
+              <svg viewBox="0 0 1600 1600" width="96" height="96" xmlns="http://www.w3.org/2000/svg" aria-label="Sri Sakthi Electronics">
+                <path fill="#e60019" d="M258 8H1251V191H441V708H1341V1591H348V1408H1158V891H258Z"/>
+                <path fill="#ffce00" d="M8 348H191V1158H708V258H1591V1251H1408V441H891V1341H8Z"/>
+              </svg>
+            </div>
+            <div class="text-center flex-1">
+              <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0F1E4A]">SRI SAKTHI ELECTRONICS</h1>
+              <p id="prev-haier-partner" class="text-sm sm:text-base italic font-semibold text-[#0F1E4A] mt-0.5">Haier Exclusive Service Partner</p>
+              <p class="text-[11px] sm:text-xs text-slate-800 mt-1.5 font-medium leading-relaxed">
+                571, Kurinji Street, New Housing Unit, Thanjavur - 613005<br class="sm:hidden" />
+                <span class="whitespace-nowrap">Mobile: 9381235459 / 7358809065</span>
+              </p>
+              <p class="text-[11px] sm:text-xs text-slate-800 mt-0.5 font-medium">
+                Email: srisakthi.haier@gmail.com &nbsp;&nbsp;|&nbsp;&nbsp; GSTIN: 33BOQPS5752E1ZL
+              </p>
+            </div>
+            <div class="hidden sm:block w-12 shrink-0"></div>
+          </div>
+
+          <div class="border-t-4 border-[#E6A817]"></div>
+          <div class="bg-[#0F1E4A] text-white text-center py-2 my-0.5 font-extrabold tracking-widest text-base sm:text-lg">
+            INVOICE
+          </div>
+          <div class="border-b-4 border-[#C8232C] mb-6"></div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-6">
+            <div>
+              <div class="bg-slate-200/80 px-3 py-1.5 font-extrabold text-sm text-[#0F1E4A] border-b-2 border-[#E6A817] mb-3">
+                Customer Details
+              </div>
+              <div class="space-y-2 text-xs sm:text-sm">
+                <div class="flex gap-2">
+                  <span class="font-bold text-slate-700 w-20 shrink-0">Name:</span>
+                  <span id="prev-cust-name" class="font-semibold text-slate-900"></span>
+                </div>
+                <div class="flex gap-2">
+                  <span class="font-bold text-slate-700 w-20 shrink-0">Address:</span>
+                  <span id="prev-cust-address" class="font-medium text-slate-800"></span>
+                </div>
+                <div class="flex gap-2">
+                  <span class="font-bold text-slate-700 w-20 shrink-0">Mobile:</span>
+                  <span id="prev-cust-mobile" class="font-bold text-slate-900"></span>
+                </div>
+                <div class="flex gap-2">
+                  <span class="font-bold text-slate-700 w-20 shrink-0">Product:</span>
+                  <span id="prev-product" class="font-bold text-[#0F1E4A]"></span>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div class="bg-slate-200/80 px-3 py-1.5 font-extrabold text-sm text-[#0F1E4A] border-b-2 border-[#E6A817] mb-3">
+                Invoice Details
+              </div>
+              <div class="space-y-2 text-xs sm:text-sm">
+                <div class="flex gap-2">
+                  <span class="font-bold text-slate-700 w-28 shrink-0">Invoice No:</span>
+                  <span id="prev-invoice-no" class="font-extrabold text-[#0F1E4A]"></span>
+                </div>
+                <div class="flex gap-2">
+                  <span class="font-bold text-slate-700 w-28 shrink-0">Date:</span>
+                  <span id="prev-date" class="font-semibold text-slate-900"></span>
+                </div>
+                <div class="flex gap-2">
+                  <span class="font-bold text-slate-700 w-28 shrink-0">Attended By:</span>
+                  <span id="prev-attended-by" class="font-bold text-slate-900"></span>
+                </div>
+                <div class="flex gap-2">
+                  <span class="font-bold text-slate-700 w-28 shrink-0">Payment Mode:</span>
+                  <span id="prev-payment-mode" class="font-bold text-slate-900"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="border border-slate-800 mb-4">
+            <table class="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr class="bg-[#0F1E4A] text-white">
+                  <th class="py-2.5 px-3 border-r border-white/30 w-14 text-center font-bold">S.No</th>
+                  <th class="py-2.5 px-3 border-r border-white/30 font-bold">Description of Service / Charges</th>
+                  <th class="py-2.5 px-3 w-36 text-right font-bold">Amount (₹)</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-800">
+                <tr>
+                  <td class="py-2 px-3 border-r border-slate-800 text-center font-medium">1</td>
+                  <td class="py-2 px-3 border-r border-slate-800 font-medium">Service Charges</td>
+                  <td id="prev-amt-service" class="py-2 px-3 text-right font-semibold">0</td>
+                </tr>
+                <tr>
+                  <td class="py-2 px-3 border-r border-slate-800 text-center font-medium">2</td>
+                  <td class="py-2 px-3 border-r border-slate-800 font-medium">Spare Cost</td>
+                  <td id="prev-amt-spare" class="py-2 px-3 text-right font-semibold">0</td>
+                </tr>
+                <tr>
+                  <td class="py-2 px-3 border-r border-slate-800 text-center font-medium">3</td>
+                  <td class="py-2 px-3 border-r border-slate-800 font-medium">AMC</td>
+                  <td id="prev-amt-amc" class="py-2 px-3 text-right font-semibold">0</td>
+                </tr>
+                <tr>
+                  <td class="py-2 px-3 border-r border-slate-800 text-center font-medium">4</td>
+                  <td class="py-2 px-3 border-r border-slate-800 font-medium">Accessories</td>
+                  <td id="prev-amt-accessories" class="py-2 px-3 text-right font-semibold">0</td>
+                </tr>
+                <tr>
+                  <td class="py-2 px-3 border-r border-slate-800 text-center font-medium">5</td>
+                  <td class="py-2 px-3 border-r border-slate-800 font-medium">Others</td>
+                  <td id="prev-amt-others" class="py-2 px-3 text-right font-semibold">0</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr class="bg-slate-200/90 border-t-2 border-slate-800">
+                  <td colspan="2" class="py-2.5 px-3 border-r border-slate-800 text-right font-extrabold text-sm sm:text-base text-slate-950">
+                    GRAND TOTAL (₹)
+                  </td>
+                  <td id="prev-grand-total" class="py-2.5 px-3 text-right font-extrabold text-base sm:text-lg text-slate-950">
+                    0
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <div id="prev-remarks-box" class="mb-5 border border-slate-300 bg-slate-50 rounded-lg px-3.5 py-2 text-xs sm:text-sm">
+            <span class="font-extrabold text-[#0F1E4A]">Remarks: </span>
+            <span id="prev-remarks-text" class="text-slate-800 font-medium"></span>
+          </div>
+
+          <div class="mb-10 text-xs sm:text-sm">
+            <p class="font-extrabold text-[#0F1E4A] mb-1">Terms & Conditions:</p>
+            <ol class="list-decimal list-inside space-y-0.5 text-slate-800">
+              <li>Goods once sold / spares replaced will not be taken back.</li>
+              <li>Warranty on replaced spare parts up to 30 days.</li>
+              <li>Thank you for choosing Sri Sakthi Electronics!</li>
+            </ol>
+          </div>
+
+          <div class="flex items-end justify-between pt-4 text-xs sm:text-sm font-bold text-slate-900">
+            <div>
+              <p>Customer Signature</p>
+            </div>
+            <div class="text-right">
+              <p class="mb-8">For SRI SAKTHI ELECTRONICS</p>
+              <p class="font-medium text-slate-700">Authorized Signatory</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW C: TECHNICIAN MY INVOICES LIST ==================== -->
+      <section id="view-my-invoices" class="hidden max-w-4xl mx-auto space-y-4">
+        <div class="bg-white p-5 rounded-3xl shadow-sm border border-slate-200 flex items-center justify-between">
+          <div>
+            <h2 class="text-lg font-extrabold text-[#0F1E4A]">My Generated Invoices</h2>
+            <p id="my-invoices-subtitle" class="text-xs text-slate-500">Showing bills created by you</p>
+          </div>
+          <div class="text-right">
+            <span class="text-[11px] font-bold uppercase text-slate-400 block">My Total Collection</span>
+            <span id="my-total-collection" class="text-xl font-extrabold text-emerald-700">₹0</span>
+          </div>
+        </div>
+
+        <div id="my-invoices-list" class="space-y-3"></div>
+      </section>
+
+      <!-- ==================== VIEW D: ADMIN DAILY ACCOUNTS & OFFICE HANDOVER DASHBOARD ==================== -->
+      <section id="view-finance" class="hidden max-w-5xl mx-auto space-y-4">
+        <style>
+          #view-finance article{background:white;border:1px solid #dae3ec;border-radius:16px;padding:18px}
+          #view-finance h3{font-weight:800;color:#102451;margin-bottom:10px}
+          #view-finance label{display:block;font-size:13px;font-weight:600;min-width:0}
+          #view-finance :is(input,select){display:block;width:100%;background:white;border:1px solid #b6c7d6;border-radius:9px;padding:10px;margin-top:5px;font-size:16px}
+          #view-finance button{background:#135c62;color:white;border-radius:9px;padding:10px 15px;font-weight:600;font-size:14px}
+          #view-finance button:disabled{opacity:.5}
+          #view-finance p{font-size:13px;color:#46576c;margin:7px 0}
+          #view-finance td,#view-finance th{padding:10px;border-bottom:1px solid #dfebee;white-space:nowrap;text-align:left;font-size:13px}
+          #view-finance td:last-child{white-space:normal;min-width:130px;overflow-wrap:anywhere}
+        </style>
+        <div class="rounded-2xl bg-[#102451] text-white p-5 flex items-center justify-between gap-2">
+          <div><div class="text-xs text-amber-300 font-bold tracking-widest">OWNER · ACCOUNTS</div><h2 class="text-xl font-bold">Money in &amp; out</h2></div>
+          <button id="fin-lock" hidden>Lock</button>
+        </div>
+        <article id="fin-gate">
+          <h3 id="fin-title">Owner passphrase</h3>
+          <p>Manual entries are encrypted in this browser only. Keep your passphrase safe. There is no password recovery or cloud sync.</p>
+          <form id="fin-open" class="space-y-3">
+            <label>Owner passphrase (12+ characters)<input type="password" required minlength="12" id="fin-password"></label>
+            <label id="fin-repeat-label">Confirm passphrase<input type="password" id="fin-repeat"></label>
+            <button>Open accounts</button>
+          </form>
+        </article>
+        <div id="fin-body" hidden class="space-y-4">
+          <article>
+            <div class="flex flex-wrap items-end gap-3">
+              <label>From<input type="date" id="fin-from"></label>
+              <label>Through<input type="date" id="fin-to"></label>
+              <button id="fin-all">All dates</button><button id="fin-export">Export CSV</button>
+            </div>
+            <div id="fin-summary" class="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-4"></div>
+            <p>Balances include earlier entries through the end date. Record GPay receipts once. Use Transfer to move a GPay balance into Bank.</p>
+            <p id="fin-check" role="status"></p>
+          </article>
+          <article>
+            <h3>Record a transaction</h3>
+            <p>Choose Invoice receipt to confirm the actual account and date for a settled bill. Only recorded receipts count toward balances.</p>
+            <form id="fin-add" class="grid sm:grid-cols-3 gap-3 items-end">
+              <label>Entry<select id="fin-type"><option>Invoice receipt</option><option>Expense</option><option>Other income</option><option>Transfer</option><option>Opening balance</option></select></label>
+              <label>Date<input required type="date" id="fin-date"></label>
+              <label>Account / From<select id="fin-account"><option>Cash</option><option>GPay</option><option>Bank</option></select></label>
+              <label id="fin-inv-wrap" class="sm:col-span-2">Settled invoice<select id="fin-inv"></select></label>
+              <label id="fin-target-wrap">Transfer to<select id="fin-target"><option>Bank</option><option>Cash</option><option>GPay</option></select></label>
+              <label>Amount (₹)<input type="number" step=".01" min=".01" max="999999999" required id="fin-amount"></label>
+              <label class="sm:col-span-2">Category / details<input maxlength="160" list="fin-choices" id="fin-note" placeholder="e.g. Petrol · Vinoth"><datalist id="fin-choices"><option>Petrol</option><option>Office rent</option><option>Electricity</option><option>Travel</option><option>Courier</option><option>Tools</option><option>Freelancer payment</option></datalist></label>
+              <button>Save entry</button>
+            </form>
+          </article>
+          <article><h3>Freelancers · by invoice date</h3><p>Collection advances and earned incentives are shown separately. No automatic deductions or salary calculations.</p><div id="fin-tech" class="grid sm:grid-cols-2 gap-3"></div></article>
+          <article><h3>Account ledger</h3><p>Scroll across for details. Void preserves the original entry in the history.</p><div class="overflow-x-auto"><table class="w-full"><thead><tr><th>Date</th><th>Entry</th><th>Account</th><th>Amount ₹</th><th>Action</th><th>Details</th></tr></thead><tbody id="fin-rows"></tbody></table></div></article>
+        </div>
+      </section>
+      <section id="view-admin-dashboard" class="hidden space-y-6">
+        <div class="bg-white p-4 sm:p-5 rounded-3xl shadow-sm border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h2 class="text-xl font-extrabold text-[#0F1E4A]">Daily Accounts & Technician Handover</h2>
+            <p class="text-xs text-slate-500">Track customer payments, office cash/online handovers & send WhatsApp reminders</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" data-range="today" class="date-filter-btn px-3.5 py-2 rounded-xl text-xs font-bold bg-[#0F1E4A] text-white transition">
+              Today
+            </button>
+            <button type="button" data-range="yesterday" class="date-filter-btn px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+              Yesterday
+            </button>
+            <button type="button" data-range="month" class="date-filter-btn px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+              This Month
+            </button>
+            <button type="button" data-range="all" class="date-filter-btn px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+              All Time
+            </button>
+            <input
+              type="date"
+              id="admin-custom-date"
+              class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 focus:border-[#0F1E4A] focus:outline-none"
+            />
+            <button
+              type="button"
+              id="export-csv-btn"
+              class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5"
+            >
+              <span>📥 Export Excel/CSV</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Top KPI Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+            <span class="text-xs font-bold uppercase text-slate-400">Total Billed</span>
+            <div class="mt-2 flex items-baseline justify-between">
+              <span id="kpi-total-billed" class="text-2xl font-extrabold text-[#0F1E4A]">₹0</span>
+              <span id="kpi-total-count" class="text-xs font-bold text-slate-500">0 Bills</span>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-1">Total service value generated</p>
+          </div>
+
+          <div class="bg-blue-50/70 p-4 rounded-2xl shadow-sm border border-blue-200">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase text-blue-800">Collected by Tech</span>
+              <span id="kpi-paid-count" class="text-[11px] font-extrabold bg-blue-700 text-white px-2 py-0.5 rounded-full">0 Bills</span>
+            </div>
+            <div id="kpi-paid-amount" class="mt-2 text-2xl font-extrabold text-blue-950">₹0</div>
+            <div class="mt-1 flex items-center justify-between text-[11px] font-semibold text-blue-800">
+              <span id="kpi-cash-amount">Cash: ₹0</span>
+              <span id="kpi-online-amount">Online: ₹0</span>
+            </div>
+          </div>
+
+          <div class="bg-emerald-50/80 p-4 rounded-2xl shadow-sm border border-emerald-200">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase text-emerald-800">Received at Office</span>
+              <span id="kpi-office-settled-count" class="text-[11px] font-extrabold bg-emerald-600 text-white px-2 py-0.5 rounded-full">0 Settled</span>
+            </div>
+            <div id="kpi-office-settled-amount" class="mt-2 text-2xl font-extrabold text-emerald-900">₹0</div>
+            <p id="advance-total" class="text-sm font-bold text-amber-900"></p>
+          </div>
+
+          <div class="bg-rose-50/80 p-4 rounded-2xl shadow-sm border border-rose-200">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase text-rose-800">Due from Techs</span>
+              <span id="kpi-tech-due-count" class="text-[11px] font-extrabold bg-rose-600 text-white px-2 py-0.5 rounded-full">0 Pending</span>
+            </div>
+            <div id="kpi-tech-due-amount" class="mt-2 text-2xl font-extrabold text-rose-900">₹0</div>
+            <p id="kpi-cust-unpaid-note" class="text-[11px] text-rose-700 mt-1 font-semibold">Cust Unpaid: ₹0</p>
+          </div>
+
+          <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+            <span class="text-xs font-bold uppercase text-slate-400">Category Split & Avg</span>
+            <div class="mt-1.5 space-y-1">
+              <div class="flex justify-between text-xs">
+                <span class="text-slate-600 font-medium">Service:</span>
+                <span id="kpi-service-total" class="font-extrabold text-[#0F1E4A]">₹0</span>
+              </div>
+              <div class="flex justify-between text-xs">
+                <span class="text-slate-600 font-medium">Accessories:</span>
+                <span id="kpi-accessories-total" class="font-extrabold text-amber-700">₹0</span>
+              </div>
+              <div class="flex justify-between text-xs pt-0.5 border-t border-slate-100">
+                <span class="text-slate-600 font-medium">Avg / Tech:</span>
+                <span id="kpi-avg-tech" class="font-extrabold text-emerald-700">₹0</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <details class="rounded-2xl border border-teal-200 bg-teal-50 p-4">
+          <summary class="cursor-pointer font-bold text-teal-900">Technician incentives · 10% <span class="float-right" id="incentive-total"></span></summary>
+          <p class="my-3 text-xs text-slate-700">Paid invoices only · 10% of AMC and accessories by invoice date. Advances and office dues are unchanged.</p>
+          <div id="incentive-list" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 text-sm"></div>
+        </details>
+
+        <!-- Technician Handover & Settlement Table -->
+        <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+            <div>
+              <h3 class="text-base font-extrabold text-[#0F1E4A]">Technician Handover & Pending Summary</h3>
+              <p class="text-xs text-slate-500">Check amount collected by each technician vs received at office, and send WhatsApp balance intimation</p>
+            </div>
+            <span class="text-[11px] font-bold text-amber-900 bg-amber-100 border border-amber-300 px-3 py-1 rounded-full">
+              Tip: Add Tech Phone Numbers in "Tech Settings" tab for 1-click WhatsApp
+            </span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr class="bg-slate-100 text-slate-600 uppercase text-[11px] tracking-wider border-b border-slate-200">
+                  <th class="py-3 px-4 font-bold">Technician Name</th>
+                  <th class="py-3 px-2 text-center font-bold">Bills</th>
+                  <th class="py-3 px-3 text-right font-bold">Service (₹)</th>
+                  <th class="py-3 px-3 text-right font-bold">Accessories (₹)</th>
+                  <th class="py-3 px-3 text-right font-bold text-blue-800">Collected (₹)</th>
+                  <th class="py-3 px-3 text-right font-bold text-emerald-700">Received at Office (₹)</th>
+                  <th class="py-3 px-3 text-right font-bold text-amber-800">Advance (₹)</th>
+                  <th class="py-3 px-3 text-right font-bold text-rose-700">Balance Due from Tech (₹)</th>
+                  <th class="py-3 px-4 text-center font-bold">Intimate Tech</th>
+                </tr>
+              </thead>
+              <tbody id="tech-performance-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- All Invoices Register Table -->
+        <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-base font-extrabold text-[#0F1E4A]">Invoice Register & Office Receipt Verification</h3>
+              <p class="text-xs text-slate-500">Verify customer payment and mark "Received at Office" when technician hands over cash/online proof</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                id="admin-search-input"
+                placeholder="Search Inv #, Name, Mobile, Tech..."
+                class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium focus:border-[#0F1E4A] focus:outline-none w-52"
+              />
+              <select id="admin-status-filter" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 focus:border-[#0F1E4A] focus:outline-none">
+                <option value="ALL">All Bills</option>
+                <option value="DUE_FROM_TECH">⚠️ Due from Tech (Unsettled)</option>
+                <option value="ADVANCE">Technician Advance</option>
+                <option value="OFFICE_RECEIVED">✅ Received at Office</option>
+                <option value="CUST_PENDING">⏳ Customer Unpaid</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr class="bg-[#0F1E4A] text-white uppercase text-[11px] tracking-wider">
+                  <th class="py-3 px-3">Inv #</th>
+                  <th class="py-3 px-3">Date</th>
+                  <th class="py-3 px-3">Customer & Product</th>
+                  <th class="py-3 px-3">Technician</th>
+                  <th class="py-3 px-3 text-right">Amount (₹)</th>
+                  <th class="py-3 px-3 text-center">1. Customer Payment</th>
+                  <th class="py-3 px-3 text-center">2. Office Handover</th>
+                  <th class="py-3 px-3 text-center">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="admin-invoices-tbody" class="divide-y divide-slate-200"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW E: ADMIN PIN & TECHNICIAN PHONE SETTINGS ==================== -->
+      <section id="view-pin-settings" class="hidden max-w-3xl mx-auto space-y-6">
+        <!-- Official Meta WhatsApp Cloud API Config Card -->
+        <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="bg-gradient-to-r from-[#0F1E4A] to-emerald-800 px-6 py-4 text-white flex items-center justify-between">
+            <div>
+              <h2 class="text-lg font-extrabold">🏢 Official WhatsApp Cloud API (+91 75984 35459)</h2>
+              <p class="text-xs text-emerald-100">Send PDF bills automatically from Sri Sakthi Office number without exposing technician numbers</p>
+            </div>
+            <span id="wa-api-status-badge" class="px-3 py-1 rounded-full text-xs font-extrabold bg-white/20 text-white">
+              Add Token to Activate
+            </span>
+          </div>
+          <div class="p-5 sm:p-6 space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Meta Phone Number ID (Pre-filled ✅)</label>
+                <input
+                  type="text"
+                  id="wa-phone-number-id"
+                  value="1527054080490942"
+                  placeholder="1527054080490942"
+                  class="w-full rounded-xl border border-emerald-300 px-3 py-2 text-xs font-mono font-bold text-emerald-950 bg-emerald-50/60 focus:border-[#0F1E4A] focus:bg-white focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Approved Template Name (Pre-filled ✅)</label>
+                <input
+                  type="text"
+                  id="wa-template-name"
+                  value="service_invoice_bill"
+                  placeholder="service_invoice_bill"
+                  class="w-full rounded-xl border border-emerald-300 px-3 py-2 text-xs font-mono font-bold text-emerald-950 bg-emerald-50/60 focus:border-[#0F1E4A] focus:bg-white focus:outline-none"
+                />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-bold text-slate-700 mb-1">Permanent System User Access Token (Paste EAAB... Token Here)</label>
+                <input
+                  type="password"
+                  id="wa-access-token"
+                  placeholder="Paste your EAAB... Permanent Access Token here"
+                  class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono bg-slate-50 focus:border-[#0F1E4A] focus:bg-white focus:outline-none"
+                />
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <p class="text-[11px] text-slate-500">
+                * Phone ID & Template are pre-filled. Just paste your <strong>Access Token</strong> & click Save!
+              </p>
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  id="copy-tech-setup-link-btn"
+                  class="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition shrink-0"
+                >
+                  📲 Copy 1-Click Tech Setup Link
+                </button>
+                <button
+                  type="button"
+                  id="save-wa-api-btn"
+                  class="px-4 py-2.5 rounded-xl bg-[#0F1E4A] hover:bg-[#1e3a8a] text-white text-xs font-bold shadow-xs transition shrink-0"
+                >
+                  Save Official WhatsApp API
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Cloud Database Auto-Sync Config Card -->
+        <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="bg-gradient-to-r from-emerald-700 to-teal-700 px-6 py-4 text-white flex items-center justify-between">
+            <div>
+              <h2 class="text-lg font-extrabold">☁️ Live Cloud Sync (Firebase Auto-Connect)</h2>
+              <p class="text-xs text-emerald-100">Connect all 9 technicians' mobiles to your Office Admin PC in real-time</p>
+            </div>
+            <span id="cloud-status-badge" class="px-3 py-1 rounded-full text-xs font-extrabold bg-white/20 text-white">
+              Local Mode
+            </span>
+          </div>
+          <div class="p-5 sm:p-6 space-y-4">
+            <p class="text-xs text-slate-600 leading-relaxed">
+              Paste your free <strong>Google Firebase Config</strong> below once to sync invoices across all devices automatically.
+            </p>
+            <textarea
+              id="firebase-config-input"
+              rows="4"
+              placeholder='Paste Firebase config JSON here, e.g. {"apiKey": "...", "authDomain": "...", "projectId": "..."}'
+              class="w-full rounded-xl border border-slate-300 p-3 text-xs font-mono bg-slate-50 focus:border-[#0F1E4A] focus:bg-white focus:outline-none"
+            ></textarea>
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                id="save-firebase-config-btn"
+                class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
+              >
+                Save & Connect Cloud Sync
+              </button>
+              <button
+                type="button"
+                id="clear-firebase-config-btn"
+                class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition"
+              >
+                Reset to Local Mode
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="bg-[#0F1E4A] px-6 py-4 text-white">
+            <h2 class="text-lg font-extrabold">Technician WhatsApp Numbers & Login PINs</h2>
+            <p class="text-xs text-blue-200">Save technician mobile numbers for 1-tap WhatsApp balance reminders & manage 4-digit PINs</p>
+          </div>
+          <div class="p-5 sm:p-6 space-y-3" id="pin-settings-list"></div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ==================== FIREBASE & APP LOGIC ==================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const TECHNICIANS = [
+      "A Vinoth",
+      "Shanmugam Deepak",
+      "Prabaharan Dhanapal",
+      "Arun Muruganandham",
+      "Balamurugan Pachaivelan",
+      "Mariyaprakasam Ebienesr",
+      "NANDHA KUMAR",
+      "Balakrishna",
+      "GS"
+    ];
+
+    const DEFAULT_PINS = {
+      "ADMIN": "0000",
+      "A Vinoth": "1111",
+      "Shanmugam Deepak": "1111",
+      "Prabaharan Dhanapal": "1111",
+      "Arun Muruganandham": "1111",
+      "Balamurugan Pachaivelan": "1111",
+      "Mariyaprakasam Ebienesr": "1111",
+      "NANDHA KUMAR": "1111",
+      "Balakrishna": "1111",
+      "GS": "1111"
+    };
+
+    let db = null;
+    let auth = null;
+    let firebaseUser = null;
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'sri-sakthi-electronics-crm';
+
+    let currentUserRole = null;
+    let userPins = { ...DEFAULT_PINS };
+    let techPhones = {};
+    let waApiConfig = {
+      phoneNumberId: "1527054080490942",
+      accessToken: "",
+      templateName: "service_invoice_bill"
+    };
+    let allInvoices = [];
+    let currentPreviewInvoice = null;
+    let adminDateFilter = "today";
+    let adminCustomDateStr = "";
+
+    const $ = (id) => document.getElementById(id);
+
+    function showToast(message, type = "info") {
+      const container = $("toast-container");
+      const colors = {
+        success: "bg-emerald-600 text-white border-emerald-700",
+        error: "bg-rose-600 text-white border-rose-700",
+        info: "bg-[#0F1E4A] text-white border-blue-900"
+      };
+      const el = document.createElement("div");
+      el.className = `pointer-events-auto px-4 py-3 rounded-2xl shadow-lg border text-xs sm:text-sm font-bold flex items-center justify-between gap-2 transition-all transform translate-y-0 ${colors[type] || colors.info}`;
+      el.innerHTML = `<span>${message}</span>`;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = "0";
+        setTimeout(() => el.remove(), 300);
+      }, 3800);
+    }
+
+    function setLoading(isLoading, text = "Loading...") {
+      const overlay = $("loading-overlay");
+      if (isLoading) {
+        $("loading-text").textContent = text;
+        overlay.classList.remove("hidden");
+      } else {
+        overlay.classList.add("hidden");
+      }
+    }
+
+    function getTodayISO() {
+      const now = new Date();
+      const offset = now.getTimezoneOffset() * 60000;
+      return new Date(now - offset).toISOString().split("T")[0];
+    }
+
+    function formatDisplayDate(isoDate) {
+      if (!isoDate) return "";
+      const [y, m, d] = isoDate.split("-");
+      return `${d}-${m}-${y}`;
+    }
+
+    function formatINR(num) {
+      const val = Number(num) || 0;
+      return val.toLocaleString("en-IN");
+    }
+
+    // Safe Merge Helper: Combines Local & Cloud invoices so Admin never resets to 0
+    function mergeInvoicesList(localList, cloudList) {
+      const map = new Map();
+      (localList || []).forEach(inv => {
+        if (inv && inv.invoiceNo) map.set(String(inv.invoiceNo), inv);
+      });
+      (cloudList || []).forEach(inv => {
+        if (inv && inv.invoiceNo) map.set(String(inv.invoiceNo), inv);
+      });
+      return Array.from(map.values()).sort((a, b) => parseInt(b.invoiceNo || "0", 10) - parseInt(a.invoiceNo || "0", 10));
+    }
+
+    function computeNextInvoiceNo() {
+      if (!allInvoices.length) return "0001";
+      let maxNum = 0;
+      allInvoices.forEach(inv => {
+        const parsed = parseInt(inv.invoiceNo, 10);
+        if (!isNaN(parsed) && parsed > maxNum) {
+          maxNum = parsed;
+        }
+      });
+      return String(maxNum + 1).padStart(4, "0");
+    }
+
+    function updateInvoiceNumberFields() {
+      const nextNo = computeNextInvoiceNo();
+      $("field-invoice-no").value = nextNo;
+      $("form-invoice-no-badge").textContent = nextNo;
+      $("field-invoice-date").value = formatDisplayDate(getTodayISO());
+    }
+
+    async function initFirebase() {
+      // Load local backup immediately so totals & bill numbers are never blank/0
+      try {
+        const savedInv = localStorage.getItem("srisakthi_invoices_v1");
+        if (savedInv) {
+          allInvoices = mergeInvoicesList(JSON.parse(savedInv), []);
+          updateInvoiceNumberFields();
+        }
+      } catch (e) {
+        console.error("Local invoices load error:", e);
+      }
+
+      try {
+        // Check if opened via 1-Click Tech Setup Link (?setup=... or #setup=...)
+        const urlParams = new URLSearchParams(window.location.search);
+        const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+        const setupParam = urlParams.get("setup") || hashParams.get("setup");
+        if (setupParam) {
+          try {
+            const decodedSetup = JSON.parse(decodeURIComponent(atob(setupParam)));
+            if (decodedSetup.waApi) {
+              localStorage.setItem("srisakthi_wa_api_v1", JSON.stringify(decodedSetup.waApi));
+            }
+            if (decodedSetup.fbConfig) {
+              localStorage.setItem("srisakthi_firebase_config_v1", JSON.stringify(decodedSetup.fbConfig));
+            }
+            if (decodedSetup.pins) {
+              localStorage.setItem("srisakthi_pins_v1", JSON.stringify(decodedSetup.pins));
+            }
+            if (decodedSetup.phones) {
+              localStorage.setItem("srisakthi_phones_v1", JSON.stringify(decodedSetup.phones));
+            }
+            window.history.replaceState({}, document.title, window.location.pathname);
+            setTimeout(() => showToast("✅ Office API & Settings Auto-Configured on this Mobile!", "success"), 600);
+          } catch (e) {
+            console.error("Setup link parse error:", e);
+          }
+        }
+
+        // Load saved WhatsApp API config immediately so it's available right away
+        const savedWaApi = localStorage.getItem("srisakthi_wa_api_v1");
+        if (savedWaApi) {
+          const parsedWa = JSON.parse(savedWaApi);
+          waApiConfig = {
+            phoneNumberId: parsedWa.phoneNumberId || "1527054080490942",
+            templateName: parsedWa.templateName || "service_invoice_bill",
+            accessToken: parsedWa.accessToken || ""
+          };
+        }
+        updateWaApiBadge();
+
+        // Default built-in Firebase Config for Sri Sakthi CRM so all 9 technicians auto-connect
+        const defaultSriSakthiFirebase = {
+          apiKey: "AIzaSyAgjdSJn1SEZ71zWGARE8wCSkgQRoebnnk",
+          authDomain: "srisakthi-crm.firebaseapp.com",
+          projectId: "srisakthi-crm",
+          storageBucket: "srisakthi-crm.firebasestorage.app",
+          messagingSenderId: "571970453370",
+          appId: "1:571970453370:web:f0dd0a1a875563fd3960c3",
+          measurementId: "G-8E8MHRH039"
+        };
+
+        const storedCustomConfig = localStorage.getItem("srisakthi_firebase_config_v1");
+        const firebaseConfig = typeof __firebase_config !== 'undefined'
+          ? JSON.parse(__firebase_config)
+          : (storedCustomConfig ? JSON.parse(storedCustomConfig) : defaultSriSakthiFirebase);
+
+        if (!firebaseConfig) {
+          if ($("cloud-status-badge")) $("cloud-status-badge").textContent = "Local Device Mode";
+          const savedPins = localStorage.getItem("srisakthi_pins_v1");
+          const savedPhones = localStorage.getItem("srisakthi_phones_v1");
+          if (savedPins) userPins = { ...DEFAULT_PINS, ...JSON.parse(savedPins) };
+          if (savedPhones) techPhones = JSON.parse(savedPhones);
+          updateInvoiceNumberFields();
+          setLoading(false);
+          $("login-screen").classList.remove("hidden");
+          return;
+        }
+
+        const app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+        db = getFirestore(app);
+
+        if ($("cloud-status-badge")) {
+          $("cloud-status-badge").textContent = "🟢 Live Cloud Connected";
+          $("cloud-status-badge").className = "px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-400 text-slate-950";
+        }
+
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          const cred = await signInWithCustomToken(auth, __initial_auth_token);
+          firebaseUser = cred.user;
+        } else {
+          const cred = await signInAnonymously(auth);
+          firebaseUser = cred.user;
+        }
+
+        subscribeToCloudData();
+
+        onAuthStateChanged(auth, (user) => {
+          if (user) {
+            firebaseUser = user;
+          }
+        });
+      } catch (err) {
+        console.error("Firebase init error:", err);
+        if ($("cloud-status-badge")) {
+          $("cloud-status-badge").textContent = "🔴 Cloud Failed (" + (err.code || "error") + ")";
+          $("cloud-status-badge").className = "px-3 py-1 rounded-full text-xs font-extrabold bg-rose-500 text-white";
+        }
+        db = null;
+        setLoading(false);
+        $("login-screen").classList.remove("hidden");
+        showToast("Cloud connection issue. Running with Local Backup.", "info");
+      }
+    }
+
+    function subscribeToCloudData() {
+      if (!firebaseUser || !db) return;
+
+      const pinsDocRef = doc(db, "artifacts", appId, "public", "data", "settings", "userPins");
+
+      getDoc(pinsDocRef).then((docSnap) => {
+        if (docSnap.exists()) {
+          const data = docSnap.data();
+          userPins = { ...DEFAULT_PINS, ...(data.pins || data) };
+          techPhones = data.phones || {};
+          if (data.waApi && data.waApi.accessToken) {
+            waApiConfig = {
+              phoneNumberId: data.waApi.phoneNumberId || "1527054080490942",
+              templateName: data.waApi.templateName || "service_invoice_bill",
+              accessToken: data.waApi.accessToken
+            };
+            localStorage.setItem("srisakthi_wa_api_v1", JSON.stringify(waApiConfig));
+            updateWaApiBadge();
+          }
+        }
+      }).catch(err => console.error("Initial settings fetch error:", err));
+
+      const invoicesRef = collection(db, "artifacts", appId, "public", "data", "invoices");
+      onSnapshot(
+        invoicesRef,
+        async (snapshot) => {
+          const cloudList = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+          const localList = JSON.parse(localStorage.getItem("srisakthi_invoices_v1") || "[]");
+          allInvoices = mergeInvoicesList(localList, cloudList);
+
+          // Recovery sync: upload invoices that exist only on this device to the cloud
+          try {
+            const cloudNos = new Set(cloudList.map(c => String(c.invoiceNo)));
+            const missing = localList.filter(l => l && l.invoiceNo && !cloudNos.has(String(l.invoiceNo)));
+            if (missing.length && !window.__syncingLocal) {
+              window.__syncingLocal = true;
+              let ok = 0;
+              for (const inv of missing) {
+                try {
+                  const { id, ...clean } = inv;
+                  await setDoc(doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${inv.invoiceNo}`), clean);
+                  ok++;
+                } catch (e) {
+                  console.error("Upload local invoice failed:", e);
+                  showToast(`Cloud upload failed: ${e.code || e.message}. Check Firestore Rules.`, "error");
+                  break;
+                }
+              }
+              window.__syncingLocal = false;
+              if (ok) showToast(`☁️ ${ok} old bills uploaded to cloud from this device`, "success");
+            }
+          } catch (e) { window.__syncingLocal = false; }
+          localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
+
+          updateInvoiceNumberFields();
+          if (currentUserRole) {
+            refreshActiveViews();
+          }
+          setLoading(false);
+          if (!currentUserRole) {
+            $("login-screen").classList.remove("hidden");
+          }
+        },
+        (error) => {
+          console.error("Invoices listener error:", error);
+          showToast(`Cloud READ blocked: ${error.code || error.message}. Fix Firestore Rules.`, "error");
+          const localList = JSON.parse(localStorage.getItem("srisakthi_invoices_v1") || "[]");
+          allInvoices = mergeInvoicesList(allInvoices, localList);
+          updateInvoiceNumberFields();
+          if (currentUserRole) refreshActiveViews();
+          setLoading(false);
+          $("login-screen").classList.remove("hidden");
+        }
+      );
+
+      onSnapshot(
+        pinsDocRef,
+        (docSnap) => {
+          if (docSnap.exists()) {
+            const data = docSnap.data();
+            userPins = { ...DEFAULT_PINS, ...(data.pins || data) };
+            techPhones = data.phones || {};
+            if (data.waApi) {
+              waApiConfig = {
+                phoneNumberId: data.waApi.phoneNumberId || "1527054080490942",
+                templateName: data.waApi.templateName || "service_invoice_bill",
+                accessToken: data.waApi.accessToken || ""
+              };
+              localStorage.setItem("srisakthi_wa_api_v1", JSON.stringify(waApiConfig));
+              updateWaApiBadge();
+            }
+          }
+          if (currentUserRole === "ADMIN") {
+            renderPinSettings();
+          }
+        },
+        (err) => console.error("Settings listener error:", err)
+      );
+    }
+
+    function updateWaApiBadge() {
+      const badge = $("wa-api-status-badge");
+      if (!badge) return;
+      if (waApiConfig.phoneNumberId && waApiConfig.accessToken) {
+        badge.textContent = "🟢 Office API Active";
+        badge.className = "px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-400 text-slate-950";
+      } else {
+        badge.textContent = "Add Token to Activate";
+        badge.className = "px-3 py-1 rounded-full text-xs font-extrabold bg-amber-400 text-slate-950";
+      }
+    }
+
+    $("login-pin-input").addEventListener("input", (e) => {
+      e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
+    });
+
+    $("login-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const selectedRole = $("login-user-select").value;
+      const enteredPin = $("login-pin-input").value.trim();
+
+      if (!selectedRole) {
+        showToast("Please select your name or Admin role", "error");
+        return;
+      }
+
+      const expectedPin = userPins[selectedRole] || DEFAULT_PINS[selectedRole];
+      if (enteredPin !== expectedPin) {
+        showToast("Incorrect 4-digit PIN. Please try again.", "error");
+        $("login-pin-input").value = "";
+        return;
+      }
+
+      currentUserRole = selectedRole;
+      $("login-pin-input").value = "";
+      enterAppForRole(selectedRole);
+    });
+
+    // Owner cash book. The invoice store is read-only from this module.
+    const finance = (() => {
+      const field = name => $("fin-" + name);
+      const storageKey = "sse_owner_book_v1";
+      const bytes = n => crypto.getRandomValues(new Uint8Array(n));
+      const encode = value => new TextEncoder().encode(value);
+      const money = n => "₹" + formatINR(n / 100);
+      const paise = n => Math.round(n * 100);
+      let key, salt, snapshot, entries = [], generation = 0, busy = false;
+      const allowed = () => currentUserRole === "ADMIN" && !$("view-finance").classList.contains("hidden");
+      function lock() {
+        generation++;
+        key = salt = snapshot = null;
+        entries = [];
+        field("open").reset();
+        field("add").reset();
+        for (const name of ["rows","summary","tech","inv","check"]) field(name).replaceChildren();
+        field("body").hidden = field("lock").hidden = true;
+        field("gate").hidden = false;
+      }
+      function enter() {
+        lock();
+        const exists = !!localStorage.getItem(storageKey);
+        field("title").textContent = exists ? "Unlock your accounts" : "Create your owner passphrase";
+        field("repeat-label").style.display = exists ? "none" : "block";
+        field("repeat").required = !exists;
+        field("date").value = field("to").value = getTodayISO();
+        field("from").value = getTodayISO().slice(0,7) + "-01";
+      }
+      async function save(next) {
+        const session = generation;
+        const iv = bytes(12);
+        const cipher = await crypto.subtle.encrypt({name:"AES-GCM",iv},key,encode(JSON.stringify(next)));
+        const value = JSON.stringify({salt:[...salt],iv:[...iv],data:[...new Uint8Array(cipher)]});
+        if (!allowed() || session !== generation) return;
+        if (localStorage.getItem(storageKey) !== snapshot) {
+          enter();
+          throw Error("Ledger changed in another tab");
+        }
+        localStorage.setItem(storageKey,value);
+        snapshot = value;
+        entries = next;
+      }
+      field("open").onsubmit = async event => {
+        event.preventDefault();
+        if (!allowed() || busy) return;
+        const session = generation;
+        const pass = field("password").value;
+        const raw = localStorage.getItem(storageKey);
+        if (!raw && (pass.trim().length < 12 || pass !== field("repeat").value))
+          return showToast("Enter matching passphrases of at least 12 characters","error");
+        if (!crypto.subtle) return showToast("Open with HTTPS or localhost","error");
+        busy = true;
+        try {
+          const stored = raw && JSON.parse(raw);
+          const s = stored ? new Uint8Array(stored.salt) : bytes(16);
+          const material = await crypto.subtle.importKey("raw",encode(pass),"PBKDF2",false,["deriveKey"]);
+          const derived = await crypto.subtle.deriveKey({name:"PBKDF2",salt:s,iterations:600000,hash:"SHA-256"},material,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+          const data = stored ? JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:new Uint8Array(stored.iv)},derived,new Uint8Array(stored.data)))) : [];
+          if (session !== generation || !allowed()) return;
+          key = derived; salt = s; snapshot = raw; entries = data;
+          if (!raw) await save([]);
+          if (session !== generation) return;
+          field("open").reset();
+          field("gate").hidden = true;
+          field("body").hidden = field("lock").hidden = false;
+          render();
+        } catch {
+          enter();
+          showToast("Unable to unlock. Check passphrase and browser storage.","error");
+        } finally { busy = false; }
+      };
+      field("lock").onclick = enter;
+      window.addEventListener("pagehide",lock);
+      window.addEventListener("pageshow",() => { if (allowed()) enter(); });
+      window.addEventListener("storage",e => { if (allowed() && (!e.key || e.key===storageKey)) enter(); });
+      const inRange = d => (!field("from").value || d >= field("from").value) && (!field("to").value || d <= field("to").value);
+      const findBill = id => allInvoices.find(b => String(b.invoiceNo) === id);
+      function updateForm() {
+        const type = field("type").value;
+        const invoice = type === "Invoice receipt";
+        field("inv-wrap").style.display = invoice ? "block" : "none";
+        field("target-wrap").style.display = type === "Transfer" ? "block" : "none";
+        field("inv").required = invoice;
+        field("amount").readOnly = invoice;
+        field("note").required = ["Expense","Other income"].includes(type);
+        if (invoice) {
+          const bill = findBill(field("inv").value);
+          field("amount").value = bill ? receivedAmount(bill) : "";
+        }
+      }
+      field("type").onchange = () => { field("amount").value = ""; updateForm(); };
+      field("inv").onchange = updateForm;
+      async function commit(next) {
+        if (!allowed() || !key || busy) return;
+        busy = true;
+        try {
+          await save(next);
+          if (!key) return;
+          field("amount").value = field("note").value = "";
+          render();
+          field("check").prepend("Saved on this device. ");
+        } catch { showToast("Could not save. Check storage and reopen accounts.","error"); }
+        finally { busy = false; }
+      }
+      field("add").onsubmit = event => {
+        event.preventDefault();
+        const value = name => field(name).value;
+        const type = value("type"), account = value("account"), date = value("date");
+        const amount = paise(Number(value("amount")));
+        const target = type === "Transfer" ? value("target") : "";
+        const invoice = type === "Invoice receipt" ? value("inv") : "";
+        const note = value("note").trim();
+        if (!Number.isSafeInteger(amount) || amount <= 0 || target === account || date > getTodayISO())
+          return showToast("Check date, amount and transfer accounts","error");
+        if (field("note").required && !note) return showToast("Enter details","error");
+        const active = entries.filter(e => !e.voided);
+        if (type === "Opening balance" && active.some(e => e.type===type && e.account===account))
+          return showToast("This account already has an opening balance","error");
+        if (type === "Invoice receipt") {
+          const bill = findBill(invoice);
+          if (!bill || bill.isoDate > date || amount !== paise(receivedAmount(bill)) || active.some(e => e.invoice === invoice))
+            return showToast("Check invoice, receipt date and amount","error");
+        }
+        commit([...entries,{type,date,account,target,invoice,note,amount}]);
+      };
+      const details = e => [e.invoice && "#" + e.invoice,e.note].filter(Boolean).join(" · ");
+      function render() {
+        if (!allowed() || !key) return;
+        field("from").max = field("to").value;
+        field("to").min = field("from").value;
+        const balances = {Cash:0,GPay:0,Bank:0};
+        let income = 0, expense = 0, conflicts = 0;
+        const posted = new Set();
+        const rows = field("rows");
+        rows.replaceChildren();
+        for (const e of [...entries].reverse().sort((a,b)=>b.date.localeCompare(a.date))) {
+          let mismatch = false;
+          if (!e.voided && e.invoice) {
+            posted.add(e.invoice);
+            const bill = findBill(e.invoice);
+            mismatch = !bill || paise(receivedAmount(bill)) !== e.amount;
+            if (mismatch) conflicts++;
+          }
+          const selected = inRange(e.date);
+          if (!e.voided && (!field("to").value || e.date <= field("to").value)) {
+            balances[e.account] += e.target || e.type==="Expense" ? -e.amount : e.amount;
+            if (e.target) balances[e.target] += e.amount;
+            if (selected && e.type==="Expense") expense += e.amount;
+            if (selected && ["Invoice receipt","Other income"].includes(e.type)) income += e.amount;
+          }
+          if (!selected) continue;
+          const row = rows.insertRow();
+          for (const v of [e.date,e.type,e.account+(e.target?" → "+e.target:""),money(e.amount)]) row.insertCell().textContent=v;
+          const cell = row.insertCell();
+          if (e.voided) { cell.textContent="Voided"; row.style.opacity=".55"; }
+          else {
+            const button = document.createElement("button");
+            button.textContent = mismatch ? "Review / Void" : "Void";
+            button.onclick = () => {
+              if (confirm("Void this entry for "+money(e.amount)+"?")) commit(entries.map(x=>x===e?{...x,voided:new Date().toISOString()}:x));
+            };
+            cell.append(button);
+          }
+          row.insertCell().textContent = details(e);
+        }
+        const select = field("inv"), previous = select.value;
+        select.replaceChildren(new Option("Select invoice",""));
+        const tech = new Map();
+        for (const b of allInvoices) {
+          if (receivedAmount(b)>0 && !posted.has(String(b.invoiceNo)))
+            select.add(new Option("#"+b.invoiceNo+" · "+b.paymentMode+" · "+money(paise(receivedAmount(b))),b.invoiceNo));
+          if (!inRange(b.isoDate) || b.paymentStatus!=="Paid") continue;
+          const name = b.attendedBy || "Unassigned";
+          const totals = tech.get(name) || {advance:0,earned:0,due:0};
+          totals.advance += paise(advanceAmount(b));
+          totals.earned += incentivePaise(b).earned;
+          if (!b.officeReceived) totals.due += paise(b.grandTotal);
+          tech.set(name,totals);
+        }
+        select.value = previous;
+        updateForm();
+        field("check").textContent = (select.length-1)+" settled receipts awaiting entry across all dates. "+(conflicts? conflicts+" changed or missing invoices. Review saved amounts before relying on balances.":"");
+        const summary = field("summary");
+        summary.replaceChildren();
+        for (const [label,n] of Object.entries({Income:income,Expenses:expense,"Net flow":income-expense,...balances})) {
+          const card = document.createElement("div");
+          card.className = "rounded-xl p-3 bg-slate-50 text-sm text-slate-600 break-words";
+          card.textContent = label;
+          const strong = document.createElement("strong");
+          strong.className = "block text-lg "+(label==="Expenses"||n<0?"text-rose-700":"text-teal-800");
+          strong.textContent = money(n); card.append(strong); summary.append(card);
+        }
+        field("tech").textContent = tech.size ? "" : "No paid invoices in this period.";
+        for (const [name,t] of tech) {
+          const card = document.createElement("div");
+          card.className = "rounded-xl bg-slate-50 p-3 font-bold";
+          card.textContent = name;
+          const p = document.createElement("p");
+          p.textContent = "Advance "+money(t.advance)+" · Incentive "+money(t.earned)+" · Due "+money(t.due);
+          card.append(p); field("tech").append(card);
+        }
+      }
+      field("from").onchange = field("to").onchange = render;
+      field("all").onclick = () => { field("from").value = field("to").value = ""; render(); };
+      field("export").onclick = () => {
+        if (!allowed() || !key) return;
+        const data = [["Date","Type","Account","To","Amount INR","Details","Voided at"],
+          ...entries.filter(e=>inRange(e.date)).map(e=>[e.date,e.type,e.account,e.target,e.amount/100,details(e),e.voided||""])];
+        const csv = data.map(row=>row.map(v=>'"'+String(v).replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(",")).join("\r\n");
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
+        link.download = "Owner-ledger-"+getTodayISO()+".csv";
+        link.click(); setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+      };
+      return {enter,lock,render};
+    })();
+    function enterAppForRole(role) {
+      $("login-screen").classList.add("hidden");
+      $("app-shell").classList.remove("hidden");
+
+      const isAdmin = role === "ADMIN";
+      $("tab-finance").classList.toggle("hidden",!isAdmin);
+      $("nav-user-badge").textContent = isAdmin ? "ADMIN (Office)" : role;
+      $("field-attended-by").value = isAdmin ? "Office Admin" : role;
+      updateInvoiceNumberFields();
+
+      if (isAdmin) {
+        $("tab-admin-btn").classList.remove("hidden");
+        $("tab-pins-btn").classList.remove("hidden");
+        $("tab-my-invoices-btn").classList.add("hidden");
+        switchTab("admin-dashboard");
+      } else {
+        $("tab-admin-btn").classList.add("hidden");
+        $("tab-pins-btn").classList.add("hidden");
+        $("tab-my-invoices-btn").classList.remove("hidden");
+        switchTab("create-invoice");
+      }
+
+      showToast(`Welcome, ${isAdmin ? "Admin" : role}!`, "success");
+    }
+
+    $("logout-btn").addEventListener("click", () => {
+      finance.lock();
+      currentUserRole = null;
+      $("app-shell").classList.add("hidden");
+      $("login-screen").classList.remove("hidden");
+    });
+
+    function switchTab(tabId) {
+      if (tabId === "finance" && currentUserRole !== "ADMIN") return;
+      finance.lock();
+      const views = [
+        "view-create-invoice",
+        "view-invoice-preview",
+        "view-my-invoices",
+        "view-admin-dashboard",
+        "view-finance",
+        "view-pin-settings"
+      ];
+      views.forEach(v => $(v).classList.add("hidden"));
+
+      document.querySelectorAll(".nav-tab-btn").forEach(btn => {
+        if (btn.dataset.tab === tabId) {
+          btn.classList.add("bg-amber-400", "text-slate-950");
+          btn.classList.remove("text-white");
+        } else {
+          btn.classList.remove("bg-amber-400", "text-slate-950");
+          btn.classList.add("text-white");
+        }
+      });
+
+      if (tabId === "create-invoice") {
+        updateInvoiceNumberFields();
+        $("view-create-invoice").classList.remove("hidden");
+      } else if (tabId === "my-invoices") {
+        renderTechnicianBills();
+        $("view-my-invoices").classList.remove("hidden");
+      } else if (tabId === "finance") {
+        $("view-finance").classList.remove("hidden");
+        finance.enter();
+      } else if (tabId === "admin-dashboard") {
+        renderAdminDashboard();
+        $("view-admin-dashboard").classList.remove("hidden");
+      } else if (tabId === "pin-settings") {
+        renderPinSettings();
+        $("view-pin-settings").classList.remove("hidden");
+      }
+    }
+
+    document.querySelectorAll(".nav-tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    function refreshActiveViews() {
+      finance.render();
+      if (!$("view-my-invoices").classList.contains("hidden")) renderTechnicianBills();
+      if (!$("view-admin-dashboard").classList.contains("hidden")) renderAdminDashboard();
+    }
+
+    $("field-cust-mobile").addEventListener("input", (e) => {
+      e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10);
+    });
+
+    document.querySelectorAll(".charge-input").forEach(input => {
+      input.addEventListener("input", (e) => {
+        e.target.value = e.target.value.replace(/\D/g, "").slice(0, 5);
+        recalculateGrandTotal();
+      });
+    });
+
+    function recalculateGrandTotal() {
+      let total = 0;
+      document.querySelectorAll(".charge-input").forEach(inp => {
+        total += parseInt(inp.value || "0", 10);
+      });
+      $("form-grand-total").textContent = `₹${formatINR(total)}`;
+      return total;
+    }
+
+    $("field-remarks").addEventListener("input", (e) => {
+      const raw = e.target.value;
+      const words = raw.trim().split(/\s+/).filter(Boolean);
+      if (words.length > 30) {
+        const trimmed = words.slice(0, 30).join(" ");
+        e.target.value = trimmed;
+        $("remarks-word-counter").textContent = "30 / 30 words (Limit reached)";
+        $("remarks-word-counter").classList.add("text-rose-600");
+      } else {
+        $("remarks-word-counter").textContent = `${words.length} / 30 words`;
+        $("remarks-word-counter").classList.remove("text-rose-600");
+      }
+    });
+
+    $("invoice-entry-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+
+      const customerName = $("field-cust-name").value.trim();
+      const mobile = $("field-cust-mobile").value.trim();
+      const address = $("field-cust-address").value.trim();
+      const product = $("field-product").value;
+      const brand = $("field-brand").value;
+      const attendedBy = $("field-attended-by").value;
+      const paymentMode = document.querySelector('input[name="paymentMode"]:checked').value;
+      const paymentStatus = document.querySelector('input[name="paymentStatus"]:checked').value;
+      const remarks = $("field-remarks").value.trim();
+
+      if (mobile.length !== 10) {
+        showToast("Please enter a valid 10-digit mobile number", "error");
+        $("field-cust-mobile").focus();
+        return;
+      }
+
+      const charges = {
+        serviceCharges: parseInt(document.querySelector('[data-charge="serviceCharges"]').value || "0", 10),
+        spareCost: parseInt(document.querySelector('[data-charge="spareCost"]').value || "0", 10),
+        amc: parseInt(document.querySelector('[data-charge="amc"]').value || "0", 10),
+        accessories: parseInt(document.querySelector('[data-charge="accessories"]').value || "0", 10),
+        others: parseInt(document.querySelector('[data-charge="others"]').value || "0", 10)
+      };
+
+      const grandTotal = charges.serviceCharges + charges.spareCost + charges.amc + charges.accessories + charges.others;
+
+      const invoiceNo = computeNextInvoiceNo();
+      const isoDate = getTodayISO();
+      const displayDate = formatDisplayDate(isoDate);
+
+      const invoiceData = {
+        invoiceNo,
+        isoDate,
+        displayDate,
+        customerName,
+        address,
+        mobile,
+        product,
+        brand,
+        attendedBy,
+        paymentMode,
+        paymentStatus,
+        officeReceived: currentUserRole === "ADMIN" && paymentStatus === "Paid",
+        officeReceivedAt: currentUserRole === "ADMIN" && paymentStatus === "Paid"
+          ? new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+          : "",
+        charges,
+        grandTotal,
+        remarks,
+        createdAt: Date.now()
+      };
+
+      try {
+        setLoading(true, "Saving Invoice...");
+        // Always save to local list & localStorage immediately so totals & bill no advance instantly
+        allInvoices = mergeInvoicesList(allInvoices, [invoiceData]);
+        localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
+        updateInvoiceNumberFields();
+        refreshActiveViews();
+
+        if (db && firebaseUser) {
+          const docRef = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${invoiceNo}`);
+          await setDoc(docRef, invoiceData);
+        }
+
+        $("field-cust-name").value = "";
+        $("field-cust-mobile").value = "";
+        $("field-cust-address").value = "";
+        $("field-product").value = "";
+        $("field-brand").value = "";
+        $("field-remarks").value = "";
+        $("remarks-word-counter").textContent = "0 / 30 words";
+        document.querySelectorAll(".charge-input").forEach(inp => (inp.value = ""));
+        recalculateGrandTotal();
+
+        setLoading(false);
+        showToast(`Invoice #${invoiceNo} generated!`, "success");
+        openInvoicePreview(invoiceData);
+      } catch (err) {
+        console.error("Save invoice error:", err);
+        setLoading(false);
+        showToast(`⚠️ Invoice #${invoiceNo} saved ONLY on this phone — cloud error: ${err.code || err.message}`, "error");
+        openInvoicePreview(invoiceData);
+      }
+    });
+
+    // Older invoices predate brand selection and carried the Haier heading.
+    function showHaierPartner(inv) {
+      return !inv.brand || inv.brand === "Haier";
+    }
+
+    function openInvoicePreview(inv) {
+      currentPreviewInvoice = inv;
+
+      $("prev-cust-name").textContent = inv.customerName;
+      $("prev-cust-address").textContent = inv.address;
+      $("prev-cust-mobile").textContent = inv.mobile;
+      $("prev-product").textContent = inv.product;
+      $("prev-haier-partner").hidden = !showHaierPartner(inv);
+
+      $("prev-invoice-no").textContent = inv.invoiceNo;
+      $("prev-date").textContent = inv.displayDate;
+      $("prev-attended-by").textContent = inv.attendedBy;
+      $("prev-payment-mode").textContent = `${inv.paymentMode} (${inv.paymentStatus})`;
+
+      const c = inv.charges || {};
+      $("prev-amt-service").textContent = formatINR(c.serviceCharges || 0);
+      $("prev-amt-spare").textContent = formatINR(c.spareCost || 0);
+      $("prev-amt-amc").textContent = formatINR(c.amc || 0);
+      $("prev-amt-accessories").textContent = formatINR(c.accessories || 0);
+      $("prev-amt-others").textContent = formatINR(c.others || 0);
+      $("prev-grand-total").textContent = formatINR(inv.grandTotal || 0);
+
+      if (inv.remarks) {
+        $("prev-remarks-box").classList.remove("hidden");
+        $("prev-remarks-text").textContent = inv.remarks;
+      } else {
+        $("prev-remarks-box").classList.add("hidden");
+      }
+
+      finance.lock();
+      ["view-finance", "view-create-invoice", "view-my-invoices", "view-admin-dashboard", "view-pin-settings"].forEach(v =>
+        $(v).classList.add("hidden")
+      );
+      $("view-invoice-preview").classList.remove("hidden");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    $("back-from-preview-btn").addEventListener("click", () => {
+      if (currentUserRole === "ADMIN") {
+        switchTab("admin-dashboard");
+      } else {
+        switchTab("create-invoice");
+      }
+    });
+
+    function buildCustomerWhatsAppText(inv) {
+      const c = inv.charges || {};
+      const lines = [
+        `*SRI SAKTHI ELECTRONICS*`,
+        showHaierPartner(inv) ? `_Haier Exclusive Service Partner, Thanjavur_` : `_Thanjavur_`,
+        `--------------------------------`,
+        `*INVOICE NO:* ${inv.invoiceNo}`,
+        `*Date:* ${inv.displayDate}`,
+        `*Customer:* ${inv.customerName}`,
+        `*Product:* ${inv.product}`,
+        `*Attended By:* ${inv.attendedBy}`,
+        `*Payment:* ${inv.paymentMode} (${inv.paymentStatus})`,
+        `--------------------------------`,
+        `*CHARGES BREAKDOWN:*`
+      ];
+
+      if (c.serviceCharges > 0) lines.push(`• Service Charges: ₹${formatINR(c.serviceCharges)}`);
+      if (c.spareCost > 0) lines.push(`• Spare Cost: ₹${formatINR(c.spareCost)}`);
+      if (c.amc > 0) lines.push(`• AMC: ₹${formatINR(c.amc)}`);
+      if (c.accessories > 0) lines.push(`• Accessories: ₹${formatINR(c.accessories)}`);
+      if (c.others > 0) lines.push(`• Others: ₹${formatINR(c.others)}`);
+
+      lines.push(`--------------------------------`);
+      lines.push(`*GRAND TOTAL: ₹${formatINR(inv.grandTotal)}*`);
+      if (inv.remarks) {
+        lines.push(`*Remarks:* ${inv.remarks}`);
+      }
+      lines.push(`--------------------------------`);
+      lines.push(`Thank you for choosing Sri Sakthi Electronics!`);
+      lines.push(`Support: 9381235459 / 7358809065`);
+      return lines.join("\n");
+    }
+
+    async function generateInvoicePdfFile(inv) {
+      await document.fonts.ready;
+      const element = $("printable-invoice-area").cloneNode(true);
+      element.classList.add("pdf-sheet");
+      const safeName = inv.customerName.replace(/[^a-zA-Z0-9]/g, "_");
+      const filename = `Invoice_${inv.invoiceNo}_${safeName}.pdf`;
+
+      const opt = {
+        margin: [8, 8, 8, 8],
+        filename,
+        image: { type: "jpeg", quality: 0.98 },
+        pagebreak: { mode: ["css"], avoid: ["tr", ".pdf-sheet > .grid"] },
+        html2canvas: { scrollX: 0, scrollY: 0, scale: 2, useCORS: true, backgroundColor: "#ffffff" },
+        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
+      };
+
+      const pdfBlob = await html2pdf().set(opt).from(element).outputPdf("blob");
+      const pdfFile = new File([pdfBlob], filename, { type: "application/pdf" });
+      return { pdfBlob, pdfFile, filename };
+    }
+
+    $("download-pdf-btn").addEventListener("click", async () => {
+      if (!currentPreviewInvoice) return;
+      try {
+        setLoading(true, "Downloading Invoice PDF...");
+        const { pdfBlob, filename } = await generateInvoicePdfFile(currentPreviewInvoice);
+        setLoading(false);
+        const blobUrl = URL.createObjectURL(pdfBlob);
+        const link = document.createElement("a");
+        link.href = blobUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+        showToast(`Downloaded ${filename}`, "success");
+      } catch (err) {
+        setLoading(false);
+        showToast("Error generating PDF", "error");
+      }
+    });
+
+    $("whatsapp-pdf-share-btn").addEventListener("click", async () => {
+      if (!currentPreviewInvoice) return;
+      const inv = currentPreviewInvoice;
+      const summaryText = buildCustomerWhatsAppText(inv);
+
+      try {
+        setLoading(true, "Generating Invoice PDF for WhatsApp...");
+        const { pdfBlob, pdfFile, filename } = await generateInvoicePdfFile(inv);
+        setLoading(false);
+
+        if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+          try {
+            showToast("Select WhatsApp & Customer to send PDF!", "info");
+            await navigator.share({ files: [pdfFile] });
+            showToast("Invoice PDF shared on WhatsApp!", "success");
+            return;
+          } catch (shareErr) {
+            if (shareErr.name === "AbortError") return;
+          }
+        }
+
+        const blobUrl = URL.createObjectURL(pdfBlob);
+        const link = document.createElement("a");
+        link.href = blobUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+
+        showToast(`PDF (${filename}) downloaded! Attach it in WhatsApp chat.`, "success");
+        const cleanMobile = (inv.mobile || "").replace(/\D/g, "");
+        window.open(`https://wa.me/91${cleanMobile}?text=${encodeURIComponent(summaryText)}`, "_blank");
+      } catch (err) {
+        setLoading(false);
+        const cleanMobile = (inv.mobile || "").replace(/\D/g, "");
+        window.open(`https://wa.me/91${cleanMobile}?text=${encodeURIComponent(summaryText)}`, "_blank");
+      }
+    });
+
+    $("whatsapp-direct-msg-btn").addEventListener("click", () => {
+      if (!currentPreviewInvoice) return;
+      const inv = currentPreviewInvoice;
+      const summaryText = buildCustomerWhatsAppText(inv);
+      const encodedMsg = encodeURIComponent(summaryText);
+      const cleanMobile = (inv.mobile || "").replace(/\D/g, "");
+      if (cleanMobile.length === 10) {
+        window.location.href = `https://wa.me/91${cleanMobile}?text=${encodedMsg}`;
+      } else {
+        window.open(`https://wa.me/?text=${encodedMsg}`, "_blank");
+      }
+    });
+
+    $("whatsapp-official-api-btn").addEventListener("click", async () => {
+      if (!currentPreviewInvoice) return;
+      const inv = currentPreviewInvoice;
+
+      if ((!waApiConfig.accessToken || !waApiConfig.phoneNumberId) && db) {
+        try {
+          setLoading(true, "Fetching Office WhatsApp API from Cloud...");
+          if (!firebaseUser && auth) {
+            const cred = await signInAnonymously(auth);
+            firebaseUser = cred.user;
+          }
+          const pinsDocRef = doc(db, "artifacts", appId, "public", "data", "settings", "userPins");
+          const snap = await getDoc(pinsDocRef);
+          if (snap.exists() && snap.data().waApi) {
+            waApiConfig = { ...waApiConfig, ...snap.data().waApi };
+            localStorage.setItem("srisakthi_wa_api_v1", JSON.stringify(waApiConfig));
+            updateWaApiBadge();
+          }
+          setLoading(false);
+        } catch (e) {
+          setLoading(false);
+          console.error("Cloud fetch WA API error:", e);
+        }
+      }
+
+      if (!waApiConfig.phoneNumberId || !waApiConfig.accessToken) {
+        $("mobile-quick-activate-box").classList.remove("hidden");
+        $("quick-mobile-token-input").focus();
+        showToast("கீழே உள்ள மஞ்சள் பாக்ஸில் Admin அனுப்பிய Token / Link-ஐ Paste செய்து Activate அழுத்துங்கள்!", "error");
+        return;
+      }
+      $("mobile-quick-activate-box").classList.add("hidden");
+
+      const cleanMobile = (inv.mobile || "").replace(/\D/g, "");
+      if (cleanMobile.length !== 10) {
+        showToast("Invalid customer 10-digit mobile number", "error");
+        return;
+      }
+
+      try {
+        setLoading(true, "Sending Official Bill from Sri Sakthi Office Number (+91 75984 35459)...");
+
+        const { pdfBlob, filename } = await generateInvoicePdfFile(inv);
+        const formData = new FormData();
+        formData.append("file", pdfBlob, filename);
+        formData.append("type", "application/pdf");
+        formData.append("messaging_product", "whatsapp");
+
+        const mediaRes = await fetch(
+          `https://graph.facebook.com/v21.0/${waApiConfig.phoneNumberId}/media`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${waApiConfig.accessToken}`
+            },
+            body: formData
+          }
+        );
+
+        const mediaData = await mediaRes.json();
+        if (!mediaRes.ok || !mediaData.id) {
+          throw new Error(mediaData.error?.message || "Media upload failed");
+        }
+
+        const payload = {
+          messaging_product: "whatsapp",
+          to: `91${cleanMobile}`,
+          type: "template",
+          template: {
+            name: waApiConfig.templateName || "service_invoice_bill",
+            language: { code: "en" },
+            components: [
+              {
+                type: "header",
+                parameters: [
+                  {
+                    type: "document",
+                    document: {
+                      id: mediaData.id,
+                      filename: filename
+                    }
+                  }
+                ]
+              },
+              {
+                type: "body",
+                parameters: [
+                  { type: "text", text: inv.customerName },
+                  { type: "text", text: inv.invoiceNo },
+                  { type: "text", text: inv.product },
+                  { type: "text", text: `₹${formatINR(inv.grandTotal)}` },
+                  { type: "text", text: `${inv.paymentMode} (${inv.paymentStatus})` }
+                ]
+              }
+            ]
+          }
+        };
+
+        const msgRes = await fetch(
+          `https://graph.facebook.com/v21.0/${waApiConfig.phoneNumberId}/messages`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${waApiConfig.accessToken}`,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify(payload)
+          }
+        );
+
+        const msgData = await msgRes.json();
+        setLoading(false);
+
+        if (!msgRes.ok) {
+          throw new Error(msgData.error?.message || "Template send failed");
+        }
+
+        showToast(`✅ Official PDF Bill sent from Office Number to ${inv.customerName} (${inv.mobile})!`, "success");
+      } catch (err) {
+        console.error("Official WhatsApp API error:", err);
+        setLoading(false);
+        showToast(`Office API Error: ${err.message}`, "error");
+      }
+    });
+
+    $("quick-mobile-activate-btn")?.addEventListener("click", () => {
+      const rawVal = $("quick-mobile-token-input").value.trim();
+      if (!rawVal) {
+        showToast("Please paste the Token or Setup Link from Admin", "error");
+        return;
+      }
+      try {
+        if (rawVal.includes("setup=")) {
+          const encodedPart = rawVal.split("setup=")[1].split("&")[0];
+          const decodedSetup = JSON.parse(decodeURIComponent(atob(encodedPart)));
+          if (decodedSetup.waApi && decodedSetup.waApi.accessToken) {
+            waApiConfig = { ...waApiConfig, ...decodedSetup.waApi };
+          }
+          if (decodedSetup.fbConfig) {
+            localStorage.setItem("srisakthi_firebase_config_v1", JSON.stringify(decodedSetup.fbConfig));
+          }
+          if (decodedSetup.pins) {
+            userPins = { ...DEFAULT_PINS, ...decodedSetup.pins };
+            localStorage.setItem("srisakthi_pins_v1", JSON.stringify(userPins));
+          }
+          if (decodedSetup.phones) {
+            techPhones = decodedSetup.phones;
+            localStorage.setItem("srisakthi_phones_v1", JSON.stringify(techPhones));
+          }
+        } else {
+          waApiConfig.accessToken = rawVal;
+        }
+        localStorage.setItem("srisakthi_wa_api_v1", JSON.stringify(waApiConfig));
+        updateWaApiBadge();
+        $("mobile-quick-activate-box").classList.add("hidden");
+        showToast("✅ Mobile Activated! Sending Official Bill now...", "success");
+        $("whatsapp-official-api-btn").click();
+      } catch (e) {
+        showToast("Invalid Token/Link format. Please copy full text from Admin.", "error");
+      }
+    });
+
+    function renderTechnicianBills() {
+      const myBills = allInvoices.filter(inv => inv.attendedBy === currentUserRole);
+      const totalCollected = myBills
+        .filter(i => i.paymentStatus === "Paid")
+        .reduce((sum, i) => sum + (i.grandTotal || 0), 0);
+
+      $("my-invoices-subtitle").textContent = `${myBills.length} total bills generated by ${currentUserRole}`;
+      $("my-total-collection").textContent = `₹${formatINR(totalCollected)}`;
+
+      const list = $("my-invoices-list");
+      if (!myBills.length) {
+        list.innerHTML = `
+          <div class="bg-white rounded-2xl p-8 text-center border border-slate-200 text-slate-400 font-semibold">
+            No invoices generated yet. Tap "+ New Invoice" to create your first bill.
+          </div>
+        `;
+        return;
+      }
+
+      list.innerHTML = myBills.map(inv => {
+        const isSettled = inv.officeReceived === true;
+        return `
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded-md bg-[#0F1E4A] text-white text-xs font-extrabold">#${inv.invoiceNo}</span>
+              <span class="text-xs text-slate-400 font-semibold">${inv.displayDate}</span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${inv.paymentStatus === 'Paid' ? 'bg-blue-100 text-blue-800' : 'bg-rose-100 text-rose-700'}">
+                Cust: ${inv.paymentStatus}
+              </span>
+              ${inv.paymentStatus === 'Paid' ? `
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isSettled ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+                  ${isSettled ? handoverLabel(inv) : '⚠️ Handover Due'}
+                </span>
+              ` : ''}
+            </div>
+            <h4 class="font-bold text-slate-900 text-sm mt-1 truncate">${inv.customerName}</h4>
+            <p class="text-xs text-slate-500 truncate">${inv.product} • ${inv.mobile}</p>
+          </div>
+          <div class="text-right shrink-0">
+            <div class="text-base font-extrabold text-[#0F1E4A]">₹${formatINR(inv.grandTotal)}${incentivePaise(inv).earned ? `<div class="text-xs font-semibold text-teal-700">Incentive ₹${formatINR(incentivePaise(inv).earned / 100)}</div>` : ""}</div>
+            <button type="button" data-inv-id="${inv.invoiceNo}" class="view-tech-inv-btn mt-1.5 px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold transition">
+              PDF / WhatsApp
+            </button>
+          </div>
+        </div>
+      `}).join("");
+
+      document.querySelectorAll(".view-tech-inv-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const inv = allInvoices.find(i => i.invoiceNo === btn.dataset.invId);
+          if (inv) openInvoicePreview(inv);
+        });
+      });
+    }
+
+    document.querySelectorAll(".date-filter-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        adminDateFilter = btn.dataset.range;
+        adminCustomDateStr = "";
+        $("admin-custom-date").value = "";
+        document.querySelectorAll(".date-filter-btn").forEach(b => {
+          b.classList.remove("bg-[#0F1E4A]", "text-white");
+          b.classList.add("bg-slate-100", "text-slate-700");
+        });
+        btn.classList.add("bg-[#0F1E4A]", "text-white");
+        btn.classList.remove("bg-slate-100", "text-slate-700");
+        renderAdminDashboard();
+      });
+    });
+
+    $("admin-custom-date").addEventListener("change", (e) => {
+      adminCustomDateStr = e.target.value;
+      if (adminCustomDateStr) {
+        adminDateFilter = "custom";
+        document.querySelectorAll(".date-filter-btn").forEach(b => {
+          b.classList.remove("bg-[#0F1E4A]", "text-white");
+          b.classList.add("bg-slate-100", "text-slate-700");
+        });
+        renderAdminDashboard();
+      }
+    });
+
+    $("admin-search-input").addEventListener("input", renderAdminDashboard);
+    $("admin-status-filter").addEventListener("change", renderAdminDashboard);
+
+    function getFilteredInvoicesByDate() {
+      const todayISO = getTodayISO();
+      const yesterdayDate = new Date();
+      yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+      const yOffset = yesterdayDate.getTimezoneOffset() * 60000;
+      const yesterdayISO = new Date(yesterdayDate - yOffset).toISOString().split("T")[0];
+      const monthPrefix = todayISO.slice(0, 7);
+
+      return allInvoices.filter(inv => {
+        if (adminDateFilter === "today") return inv.isoDate === todayISO;
+        if (adminDateFilter === "yesterday") return inv.isoDate === yesterdayISO;
+        if (adminDateFilter === "month") return (inv.isoDate || "").startsWith(monthPrefix);
+        if (adminDateFilter === "custom" && adminCustomDateStr) return inv.isoDate === adminCustomDateStr;
+        return true;
+      });
+    }
+
+    // officeReceived indicates a completed handover. Legacy records have no advance.
+    function advanceAmount(inv) {
+      return inv.paymentStatus === "Paid" && inv.officeReceived
+        ? Number(inv.technicianAdvance || 0) : 0;
+    }
+    function receivedAmount(inv) {
+      return inv.paymentStatus === "Paid" && inv.officeReceived
+        ? (Math.round(inv.grandTotal * 100) - Math.round(advanceAmount(inv) * 100)) / 100 : 0;
+    }
+    function handoverLabel(inv) {
+      const amount = advanceAmount(inv);
+      return amount ? `Received ₹${formatINR(receivedAmount(inv))} · Advance ₹${formatINR(amount)}`
+        : "Received " + (inv.officeReceivedAt || "");
+    }
+
+    function editHandover(inv) {
+      if (currentUserRole !== "ADMIN" || inv.paymentStatus !== "Paid") return;
+      const total = Math.round(inv.grandTotal * 100);
+      const dialog = document.createElement("dialog");
+      dialog.style.cssText = "margin:auto;width:min(92vw,390px);border-radius:18px;padding:22px;color:#102451";
+      dialog.innerHTML = `
+        <form class="space-y-4">
+          <h3 class="font-bold text-lg">Office handover</h3>
+          <p class="text-sm"></p>
+          <div class="flex gap-2">
+            <button type="button" class="rounded-lg bg-emerald-100 flex-1 py-3">All received</button>
+            <button type="button" class="rounded-lg bg-amber-100 flex-1 py-3">Full advance</button>
+          </div>
+          <label class="block font-semibold">Technician advance (₹)
+            <input type="number" inputmode="decimal" min="0" step="0.01" required class="w-full border rounded-lg p-3 mt-1">
+          </label>
+          <output class="block font-bold text-emerald-800"></output>
+          <small class="block">Saving settles this bill and stops handover reminders.</small>
+          <div class="flex gap-3">
+            <button type="button" class="p-3">Cancel</button>
+            <button class="flex-1 bg-blue-900 text-white rounded-lg p-3">Save handover</button>
+          </div>
+          <button type="button" class="text-red-700 font-semibold py-2">Reopen as pending</button>
+        </form>`;
+      const form = dialog.querySelector("form");
+      const [cash, full, cancel, save, reopen] = form.querySelectorAll("button");
+      const input = form.querySelector("input");
+      form.querySelector("p").textContent = `#${inv.invoiceNo} · ${inv.attendedBy} · ₹${formatINR(total / 100)}`;
+      input.max = total / 100;
+      function refresh() {
+        const value = Math.round(input.valueAsNumber * 100);
+        save.disabled = !input.validity.valid || !Number.isSafeInteger(value);
+        form.querySelector("output").textContent = save.disabled ? "Enter a valid amount up to ₹" + formatINR(total / 100)
+          : "Received at office ₹" + formatINR((total - value) / 100);
+      }
+      function selectAmount(amount) { input.value = amount; refresh(); }
+      input.oninput = refresh;
+      cash.onclick = () => selectAmount(0);
+      full.onclick = () => selectAmount(total / 100);
+      cancel.onclick = () => dialog.close();
+      reopen.hidden = !inv.officeReceived;
+      reopen.onclick = () => {
+        if (confirm("Clear this handover and advance and restore the full amount due?")) persist(false);
+      };
+      form.onsubmit = event => {
+        event.preventDefault();
+        refresh();
+        if (!save.disabled) persist(true);
+      };
+      async function persist(settled) {
+        if (currentUserRole !== "ADMIN" || !allInvoices.includes(inv) || inv.paymentStatus !== "Paid") {
+          dialog.close();
+          return showToast("Invoice changed. Open it again.", "error");
+        }
+        const patch = {
+          officeReceived: settled,
+          technicianAdvance: settled ? Math.round(input.valueAsNumber * 100) / 100 : 0,
+          officeReceivedAt: settled ? new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""
+        };
+        form.inert = true;
+        dialog.oncancel = e => e.preventDefault();
+        try {
+          if (db && firebaseUser) {
+            const ref = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${inv.invoiceNo}`);
+            await updateDoc(ref, patch);
+          }
+          const current = allInvoices.find(i => i.invoiceNo === inv.invoiceNo);
+          if (current) Object.assign(current, patch);
+          localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
+          renderAdminDashboard();
+          dialog.close();
+          showToast((settled ? "Handover saved" : "Handover reopened") + (db && firebaseUser ? "" : " (this device only)"), "success");
+        } catch (err) {
+          form.inert = false;
+          dialog.oncancel = null;
+          showToast("Could not confirm save. Check the invoice.", "error");
+        }
+      }
+      selectAmount(advanceAmount(inv));
+      dialog.onclose = () => dialog.remove();
+      document.body.append(dialog);
+      dialog.showModal();
+    }
+
+    function incentivePaise(inv) {
+      const charge = key => {
+        const value = Number(inv.charges?.[key]);
+        return inv.paymentStatus === "Paid" && Number.isFinite(value) && value > 0
+          ? Math.round(value * 100) : 0;
+      };
+      const amc = charge("amc"), accessories = charge("accessories");
+      return { amc, accessories, earned: Math.round((amc + accessories) / 10) };
+    }
+
+    function renderIncentives(bills) {
+      const groups = new Map();
+      let total = 0;
+      for (const bill of bills) {
+        const entry = incentivePaise(bill);
+        if (!entry.earned) continue;
+        const name = bill.attendedBy || "Unassigned";
+        const row = groups.get(name) || { amc: 0, accessories: 0, earned: 0 };
+        for (const key of Object.keys(row)) row[key] += entry[key];
+        groups.set(name, row);
+        total += entry.earned;
+      }
+      const money = n => "₹" + formatINR(n / 100);
+      $("incentive-total").textContent = money(total);
+      const list = $("incentive-list");
+      list.replaceChildren();
+      if (!groups.size) list.textContent = "No paid AMC or accessories in this period.";
+      for (const [name, row] of groups) {
+        const card = document.createElement("div");
+        card.className = "rounded-xl border border-teal-100 bg-white p-3";
+        card.innerHTML = `<div class="flex justify-between gap-2 font-bold text-teal-900">
+          <span></span><strong>${money(row.earned)}</strong></div>
+          <div class="mt-1 text-xs text-slate-600">AMC ${money(row.amc)} · Accessories ${money(row.accessories)}</div>`;
+        card.querySelector("span").textContent = name;
+        list.append(card);
+      }
+    }
+
+    function renderAdminDashboard() {
+      const dateFiltered = getFilteredInvoicesByDate();
+      renderIncentives(dateFiltered);
+
+      let totalBilled = 0;
+      let paidAmount = 0;
+      let paidCount = 0;
+      let cashAmount = 0;
+      let onlineAmount = 0;
+
+      let officeSettledAmount = 0;
+      let advanceTotal = 0;
+      let officeSettledCount = 0;
+      let techDueAmount = 0;
+      let techDueCount = 0;
+
+      let custPendingAmount = 0;
+      let serviceTotal = 0;
+      let accessoriesTotal = 0;
+
+      dateFiltered.forEach(inv => {
+        const amt = inv.grandTotal || 0;
+        const c = inv.charges || {};
+        totalBilled += amt;
+        serviceTotal += (c.serviceCharges || 0);
+        accessoriesTotal += (c.accessories || 0);
+
+        if (inv.paymentStatus === "Paid") {
+          paidAmount += amt;
+          paidCount++;
+          if (inv.paymentMode === "Cash") cashAmount += amt;
+          else onlineAmount += amt;
+
+          if (inv.officeReceived === true) {
+            officeSettledAmount += receivedAmount(inv);
+            advanceTotal += advanceAmount(inv);
+            officeSettledCount++;
+          } else {
+            techDueAmount += amt;
+            techDueCount++;
+          }
+        } else {
+          custPendingAmount += amt;
+        }
+      });
+
+      const avgPerTech = Math.round(totalBilled / TECHNICIANS.length);
+
+      $("kpi-total-billed").textContent = `₹${formatINR(totalBilled)}`;
+      $("kpi-total-count").textContent = `${dateFiltered.length} Bills`;
+
+      $("kpi-paid-count").textContent = `${paidCount} Bills`;
+      $("kpi-paid-amount").textContent = `₹${formatINR(paidAmount)}`;
+      $("kpi-cash-amount").textContent = `Cash: ₹${formatINR(cashAmount)}`;
+      $("kpi-online-amount").textContent = `Online: ₹${formatINR(onlineAmount)}`;
+
+      $("kpi-office-settled-count").textContent = `${officeSettledCount} Settled`;
+      $("kpi-office-settled-amount").textContent = `₹${formatINR(officeSettledAmount)}`;
+      $("advance-total").textContent = `Technician advance ₹${formatINR(advanceTotal)}`;
+
+      $("kpi-tech-due-count").textContent = `${techDueCount} Bills Due`;
+      $("kpi-tech-due-amount").textContent = `₹${formatINR(techDueAmount)}`;
+      $("kpi-cust-unpaid-note").textContent = `Cust Unpaid: ₹${formatINR(custPendingAmount)}`;
+
+      $("kpi-service-total").textContent = `₹${formatINR(serviceTotal)}`;
+      $("kpi-accessories-total").textContent = `₹${formatINR(accessoriesTotal)}`;
+      $("kpi-avg-tech").textContent = `₹${formatINR(avgPerTech)}`;
+
+      const techRows = TECHNICIANS.map(tech => {
+        const techBills = dateFiltered.filter(i => i.attendedBy === tech);
+        let tService = 0, tAcc = 0, tCollected = 0, tOfficeReceived = 0, tBalanceDue = 0;
+        let tAdvance = 0;
+
+        techBills.forEach(b => {
+          const c = b.charges || {};
+          const amt = b.grandTotal || 0;
+          tService += (c.serviceCharges || 0);
+          tAcc += (c.accessories || 0);
+
+          if (b.paymentStatus === "Paid") {
+            tCollected += amt;
+            if (b.officeReceived === true) {
+              tOfficeReceived += receivedAmount(b);
+              tAdvance += advanceAmount(b);
+            } else {
+              tBalanceDue += amt;
+            }
+          }
+        });
+
+        const hasDue = tBalanceDue > 0;
+        return `
+          <tr class="${hasDue ? 'bg-rose-50/40' : ''} hover:bg-slate-50 transition">
+            <td class="py-3 px-4 font-bold text-slate-900">
+              <div>${tech}</div>
+              ${techPhones[tech] ? `<div class="text-[10px] text-slate-400 font-medium">📱 ${techPhones[tech]}</div>` : ''}
+            </td>
+            <td class="py-3 px-2 text-center font-bold">${techBills.length}</td>
+            <td class="py-3 px-3 text-right font-medium text-slate-700">₹${formatINR(tService)}</td>
+            <td class="py-3 px-3 text-right font-medium text-amber-800">₹${formatINR(tAcc)}</td>
+            <td class="py-3 px-3 text-right font-bold text-blue-800">₹${formatINR(tCollected)}</td>
+            <td class="py-3 px-3 text-right font-bold text-emerald-700">₹${formatINR(tOfficeReceived)}</td>
+            <td class="py-3 px-3 text-right font-bold text-amber-800">₹${formatINR(tAdvance)}</td>
+            <td class="py-3 px-3 text-right font-extrabold ${hasDue ? 'text-rose-700' : 'text-slate-400'}">
+              ₹${formatINR(tBalanceDue)}
+            </td>
+            <td class="py-3 px-4 text-center">
+              ${hasDue ? `
+                <button
+                  type="button"
+                  data-remind-tech="${tech}"
+                  class="remind-tech-wa-btn px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition inline-flex items-center gap-1"
+                >
+                  <span>📲 Remind on WhatsApp</span>
+                </button>
+              ` : `
+                <span class="text-xs font-bold text-emerald-600">✓ All Clear</span>
+              `}
+            </td>
+          </tr>
+        `;
+      }).join("");
+      $("tech-performance-tbody").innerHTML = techRows;
+
+      document.querySelectorAll(".remind-tech-wa-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const techName = btn.dataset.remindTech;
+          sendTechnicianBalanceWhatsApp(techName, dateFiltered);
+        });
+      });
+
+      const query = $("admin-search-input").value.trim().toLowerCase();
+      const statusFilter = $("admin-status-filter").value;
+
+      const tableBills = dateFiltered.filter(inv => {
+        if (statusFilter === "DUE_FROM_TECH" && !(inv.paymentStatus === "Paid" && !inv.officeReceived)) return false;
+        if (statusFilter === "ADVANCE" && !advanceAmount(inv)) return false;
+        if (statusFilter === "OFFICE_RECEIVED" && !receivedAmount(inv)) return false;
+        if (statusFilter === "CUST_PENDING" && inv.paymentStatus !== "Pending") return false;
+
+        if (!query) return true;
+        return (
+          (inv.invoiceNo || "").toLowerCase().includes(query) ||
+          (inv.customerName || "").toLowerCase().includes(query) ||
+          (inv.mobile || "").includes(query) ||
+          (inv.attendedBy || "").toLowerCase().includes(query) ||
+          (inv.product || "").toLowerCase().includes(query)
+        );
+      });
+
+      const tbody = $("admin-invoices-tbody");
+      if (!tableBills.length) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="8" class="py-8 text-center text-slate-400 font-semibold">
+              No invoices found for the selected filter.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      tbody.innerHTML = tableBills.map(inv => {
+        const isPaid = inv.paymentStatus === "Paid";
+        const isOfficeRec = inv.officeReceived === true;
+        return `
+        <tr class="hover:bg-blue-50/40 transition">
+          <td class="py-3 px-3 font-extrabold text-[#0F1E4A]">#${inv.invoiceNo}</td>
+          <td class="py-3 px-3 text-slate-600 font-medium">${inv.displayDate}</td>
+          <td class="py-3 px-3">
+            <div class="font-bold text-slate-900">${inv.customerName} <span class="text-xs font-normal text-slate-500">(${inv.mobile})</span></div>
+            <div class="text-[11px] font-semibold text-slate-600">${inv.product} • <span class="text-blue-800">${inv.paymentMode}</span></div>
+          </td>
+          <td class="py-3 px-3 font-bold text-slate-800">${inv.attendedBy}</td>
+          <td class="py-3 px-3 text-right font-extrabold text-[#0F1E4A]">₹${formatINR(inv.grandTotal)}${incentivePaise(inv).earned ? `<div class="text-xs font-semibold text-teal-700">Incentive ₹${formatINR(incentivePaise(inv).earned / 100)}</div>` : ""}</td>
+          <td class="py-3 px-3 text-center">
+            <button
+              type="button"
+              data-toggle-id="${inv.invoiceNo}"
+              title="Toggle Customer Paid / Pending"
+              class="toggle-status-btn px-2.5 py-1 rounded-full text-[11px] font-extrabold transition ${
+                isPaid
+                  ? 'bg-blue-100 text-blue-800 hover:bg-blue-200'
+                  : 'bg-rose-100 text-rose-800 hover:bg-rose-200'
+              }"
+            >
+              ${isPaid ? '✅ Cust Paid' : '⏳ Cust Unpaid'}
+            </button>
+          </td>
+          <td class="py-3 px-3 text-center">
+            ${isPaid ? `
+              <button
+                type="button"
+                data-office-id="${inv.invoiceNo}"
+                  title="Record office receipt or technician advance"
+                class="toggle-office-btn px-2.5 py-1 rounded-full text-[11px] font-extrabold transition ${
+                  isOfficeRec
+                    ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                    : 'bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200'
+                }"
+              >
+                  ${isOfficeRec ? handoverLabel(inv) + ' · Edit' : 'Received / Advance'}
+              </button>
+            ` : `
+              <span class="text-[11px] text-slate-400 font-semibold">—</span>
+            `}
+          </td>
+          <td class="py-3 px-3 text-center">
+            <div class="flex items-center justify-center gap-1.5">
+              <button
+                type="button"
+                data-open-id="${inv.invoiceNo}"
+                class="admin-open-inv-btn px-2.5 py-1.5 rounded-lg bg-[#0F1E4A] hover:bg-[#1e3a8a] text-white text-xs font-bold transition"
+              >
+                PDF / View
+              </button>
+              ${isPaid && !isOfficeRec ? `
+                <button
+                  type="button"
+                  data-single-remind-id="${inv.invoiceNo}"
+                  title="Send WhatsApp reminder to Technician for this invoice"
+                  class="single-tech-remind-btn px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
+                >
+                  📲 Remind
+                </button>
+              ` : ''}
+              <button
+                type="button"
+                data-delete-id="${inv.invoiceNo}"
+                title="Delete this invoice"
+                class="admin-delete-inv-btn px-2 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-bold transition"
+              >
+                🗑️
+              </button>
+            </div>
+          </td>
+        </tr>
+      `}).join("");
+
+      document.querySelectorAll(".admin-open-inv-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const inv = allInvoices.find(i => i.invoiceNo === btn.dataset.openId);
+          if (inv) openInvoicePreview(inv);
+        });
+      });
+
+      document.querySelectorAll(".admin-delete-inv-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const invNo = btn.dataset.deleteId;
+          allInvoices = allInvoices.filter(i => i.invoiceNo !== invNo);
+          localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
+          if (db && firebaseUser) {
+            try {
+              const ref = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${invNo}`);
+              await deleteDoc(ref);
+            } catch (e) {
+              console.error("Cloud delete error:", e);
+            }
+          }
+          updateInvoiceNumberFields();
+          renderAdminDashboard();
+          showToast(`Deleted Invoice #${invNo}`, "info");
+        });
+      });
+
+      document.querySelectorAll(".toggle-status-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const inv = allInvoices.find(i => i.invoiceNo === btn.dataset.toggleId);
+          if (!inv) return;
+          if (advanceAmount(inv)) return showToast("Reopen the handover before changing customer payment", "error");
+          const nextStatus = inv.paymentStatus === "Paid" ? "Pending" : "Paid";
+          inv.paymentStatus = nextStatus;
+          if (nextStatus === "Pending") inv.officeReceived = false;
+          localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
+          renderAdminDashboard();
+
+          if (db && firebaseUser) {
+            try {
+              const ref = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${inv.invoiceNo}`);
+              await updateDoc(ref, {
+                paymentStatus: nextStatus,
+                officeReceived: nextStatus === "Pending" ? false : (inv.officeReceived || false)
+              });
+            } catch (err) {
+              console.error(err);
+            }
+          }
+          showToast(`Invoice #${inv.invoiceNo} marked as Customer ${nextStatus}`, "success");
+        });
+      });
+
+      document.querySelectorAll(".toggle-office-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const inv = allInvoices.find(i => i.invoiceNo === btn.dataset.officeId);
+          if (inv) editHandover(inv);
+        });
+      });
+
+      document.querySelectorAll(".single-tech-remind-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const inv = allInvoices.find(i => i.invoiceNo === btn.dataset.singleRemindId);
+          if (inv) sendTechnicianBalanceWhatsApp(inv.attendedBy, [inv]);
+        });
+      });
+    }
+
+    function sendTechnicianBalanceWhatsApp(techName, invoicePool) {
+      const dueInvoices = invoicePool.filter(
+        i => i.attendedBy === techName && i.paymentStatus === "Paid" && !i.officeReceived
+      );
+      if (!dueInvoices.length) {
+        showToast(`No pending handover balance for ${techName}`, "info");
+        return;
+      }
+
+      const totalDue = dueInvoices.reduce((sum, i) => sum + (i.grandTotal || 0), 0);
+      const itemLines = dueInvoices.map(
+        (b, idx) => `${idx + 1}. *Inv #${b.invoiceNo}* (${b.displayDate}) - ${b.customerName} [${b.product}] : *₹${formatINR(b.grandTotal)}* (${b.paymentMode})`
+      );
+
+      const message = [
+        `*SRI SAKTHI ELECTRONICS - OFFICE ACCOUNTS REMINDER*`,
+        `வணக்கம் *${techName}*,`,
+        ``,
+        `கீழ்க்கண்ட கஸ்டமர்களிடம் வசூலிக்கப்பட்ட சர்வீஸ் தொகை இன்னும் ஆபீஸ் கணக்கில் ஒப்படைக்கப்படவில்லை (Pending Handover):`,
+        `--------------------------------`,
+        ...itemLines,
+        `--------------------------------`,
+        `*மொத்த பாக்கி தொகை (Total Due to Office): ₹${formatINR(totalDue)}*`,
+        ``,
+        `தயவுசெய்து இன்று மாலைக்குள் ஆபீஸில் ஒப்படைக்கவும் / GPay விவரம் அனுப்பவும்.`,
+        `- *Admin, Sri Sakthi Electronics*`
+      ].join("\n");
+
+      const encoded = encodeURIComponent(message);
+      const savedPhone = (techPhones[techName] || "").replace(/\D/g, "");
+      if (savedPhone.length === 10) {
+        window.open(`https://wa.me/91${savedPhone}?text=${encoded}`, "_blank");
+      } else {
+        window.open(`https://wa.me/?text=${encoded}`, "_blank");
+        showToast(`Tip: Save ${techName}'s mobile in "Tech Settings" for direct 1-tap chat`, "info");
+      }
+    }
+
+    $("export-csv-btn").addEventListener("click", () => {
+      const data = getFilteredInvoicesByDate();
+      if (!data.length) {
+        showToast("No invoices in selected date range to export", "error");
+        return;
+      }
+
+      const headers = [
+        "Invoice No", "Date", "Customer Name", "Mobile", "Address", "Product",
+        "Attended By", "Payment Mode", "Customer Status", "Office Handover Status", "Office Received", "Technician Advance", "Incentive (10%)",
+        "Service Charges", "Spare Cost", "AMC", "Accessories", "Others", "Grand Total", "Remarks"
+      ];
+
+      const rows = data.map(inv => {
+        const c = inv.charges || {};
+        const officeStatus = inv.paymentStatus !== "Paid"
+          ? "N/A (Cust Unpaid)"
+          : inv.officeReceived ? (advanceAmount(inv) ? (receivedAmount(inv) ? "Split" : "Advance") : "Received") + " " + (inv.officeReceivedAt || "") : "Pending from Tech";
+        return [
+          inv.invoiceNo,
+          inv.displayDate,
+          `"${(inv.customerName || "").replace(/"/g, '""')}"`,
+          inv.mobile,
+          `"${(inv.address || "").replace(/"/g, '""')}"`,
+          `"${(inv.product || "").replace(/"/g, '""')}"`,
+          `"${(inv.attendedBy || "").replace(/"/g, '""')}"`,
+          inv.paymentMode,
+          inv.paymentStatus,
+          `"${officeStatus}"`,
+          receivedAmount(inv), advanceAmount(inv), incentivePaise(inv).earned / 100,
+          c.serviceCharges || 0,
+          c.spareCost || 0,
+          c.amc || 0,
+          c.accessories || 0,
+          c.others || 0,
+          inv.grandTotal || 0,
+          `"${(inv.remarks || "").replace(/"/g, '""')}"`
+        ].join(",");
+      });
+
+      const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows].join("\n");
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement("a");
+      link.setAttribute("href", encodedUri);
+      link.setAttribute("download", `Sri_Sakthi_Accounts_${adminDateFilter}_${getTodayISO()}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast("Accounts exported to CSV/Excel!", "success");
+    });
+
+    function renderPinSettings() {
+      const allAccounts = ["ADMIN", ...TECHNICIANS];
+      const container = $("pin-settings-list");
+      container.innerHTML = allAccounts.map(acc => {
+        const isTech = acc !== "ADMIN";
+        return `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+          <div>
+            <p class="text-sm font-bold text-slate-900">${isTech ? `👨‍🔧 ${acc}` : "🏢 Admin (Office System)"}</p>
+            <p class="text-[11px] text-slate-500">${isTech ? "Set 10-digit WhatsApp number & 4-digit PIN" : "Office System 4-digit PIN"}</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            ${isTech ? `
+              <input
+                type="text"
+                inputmode="numeric"
+                maxlength="10"
+                placeholder="WhatsApp Mobile"
+                data-phone-user="${acc}"
+                value="${techPhones[acc] || ""}"
+                class="phone-edit-input w-36 text-center font-bold text-xs border border-slate-300 rounded-xl py-2 px-2 bg-white focus:border-[#0F1E4A] focus:outline-none"
+              />
+            ` : ""}
+            <input
+              type="text"
+              inputmode="numeric"
+              maxlength="4"
+              placeholder="PIN"
+              data-pin-user="${acc}"
+              value="${userPins[acc] || DEFAULT_PINS[acc]}"
+              class="pin-edit-input w-20 text-center font-extrabold tracking-widest text-xs border border-slate-300 rounded-xl py-2 bg-white focus:border-[#0F1E4A] focus:outline-none"
+            />
+            <button
+              type="button"
+              data-save-user="${acc}"
+              class="save-pin-btn px-3.5 py-2 rounded-xl bg-[#0F1E4A] hover:bg-[#1e3a8a] text-white text-xs font-bold transition"
+            >
+              Save
+            </button>
+          </div>
+        </div>
+      `}).join("");
+
+      const savedCfg = localStorage.getItem("srisakthi_firebase_config_v1");
+      if (savedCfg && $("firebase-config-input")) {
+        $("firebase-config-input").value = savedCfg;
+      }
+
+      if ($("wa-phone-number-id")) {
+        $("wa-phone-number-id").value = waApiConfig.phoneNumberId || "1527054080490942";
+        $("wa-template-name").value = waApiConfig.templateName || "service_invoice_bill";
+        $("wa-access-token").value = waApiConfig.accessToken || "";
+        updateWaApiBadge();
+      }
+
+      document.querySelectorAll(".pin-edit-input").forEach(inp => {
+        inp.addEventListener("input", (e) => {
+          e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
+        });
+      });
+
+      document.querySelectorAll(".phone-edit-input").forEach(inp => {
+        inp.addEventListener("input", (e) => {
+          e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10);
+        });
+      });
+
+      document.querySelectorAll(".save-pin-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const userKey = btn.dataset.saveUser;
+          const pinInp = document.querySelector(`.pin-edit-input[data-pin-user="${userKey}"]`);
+          const phoneInp = document.querySelector(`.phone-edit-input[data-phone-user="${userKey}"]`);
+
+          const newPin = pinInp.value.trim();
+          const newPhone = phoneInp ? phoneInp.value.trim() : "";
+
+          if (!/^\d{4}$/.test(newPin)) {
+            showToast("PIN must be exactly 4 digits", "error");
+            return;
+          }
+          if (phoneInp && newPhone && !/^\d{10}$/.test(newPhone)) {
+            showToast("WhatsApp number must be 10 digits", "error");
+            return;
+          }
+
+          try {
+            const updatedPins = { ...userPins, [userKey]: newPin };
+            const updatedPhones = { ...techPhones };
+            if (phoneInp) updatedPhones[userKey] = newPhone;
+
+            if (!db) {
+              userPins = updatedPins;
+              techPhones = updatedPhones;
+              localStorage.setItem("srisakthi_pins_v1", JSON.stringify(userPins));
+              localStorage.setItem("srisakthi_phones_v1", JSON.stringify(techPhones));
+              showToast(`Saved settings for ${userKey}`, "success");
+              return;
+            }
+
+            const pinsDocRef = doc(db, "artifacts", appId, "public", "data", "settings", "userPins");
+            await setDoc(pinsDocRef, { pins: updatedPins, phones: updatedPhones }, { merge: true });
+            showToast(`Updated settings for ${userKey}`, "success");
+          } catch (err) {
+            console.error(err);
+            showToast("Could not update settings", "error");
+          }
+        });
+      });
+    }
+
+    $("save-firebase-config-btn")?.addEventListener("click", () => {
+      const raw = $("firebase-config-input").value.trim();
+      if (!raw) {
+        showToast("Please paste your Firebase config JSON first", "error");
+        return;
+      }
+      try {
+        const jsonMatch = raw.match(/\{[\s\S]*\}/);
+        if (!jsonMatch) throw new Error("Invalid format");
+        const parsed = Function('"use strict";return (' + jsonMatch[0] + ')')();
+        if (!parsed || !parsed.apiKey || !parsed.projectId) {
+          throw new Error("Missing apiKey or projectId");
+        }
+        localStorage.setItem("srisakthi_firebase_config_v1", JSON.stringify(parsed));
+        showToast("✅ Firebase Cloud Sync Connected! Reloading...", "success");
+        setTimeout(() => window.location.reload(), 900);
+      } catch (e) {
+        showToast("Could not read Firebase config. Please paste the { apiKey: ... } block.", "error");
+      }
+    });
+
+    $("clear-firebase-config-btn")?.addEventListener("click", () => {
+      localStorage.removeItem("srisakthi_firebase_config_v1");
+      showToast("Reset to Local Mode. Reloading...", "info");
+      setTimeout(() => window.location.reload(), 800);
+    });
+
+    $("save-wa-api-btn")?.addEventListener("click", async () => {
+      const phoneNumberId = $("wa-phone-number-id").value.trim() || "1527054080490942";
+      const templateName = $("wa-template-name").value.trim() || "service_invoice_bill";
+      const accessToken = $("wa-access-token").value.trim();
+
+      if (!accessToken) {
+        showToast("Please paste your Permanent Access Token (EAAB...) first", "error");
+        return;
+      }
+
+      waApiConfig = { phoneNumberId, templateName, accessToken };
+      localStorage.setItem("srisakthi_wa_api_v1", JSON.stringify(waApiConfig));
+      updateWaApiBadge();
+
+      if (db) {
+        try {
+          setLoading(true, "Syncing Office WhatsApp API to all 9 Technicians...");
+          if (!firebaseUser && auth) {
+            const cred = await signInAnonymously(auth);
+            firebaseUser = cred.user;
+          }
+          const pinsDocRef = doc(db, "artifacts", appId, "public", "data", "settings", "userPins");
+          await setDoc(pinsDocRef, { waApi: waApiConfig }, { merge: true });
+          setLoading(false);
+          showToast("✅ Saved to Cloud! All 9 Technician Mobiles Synced.", "success");
+          return;
+        } catch (err) {
+          setLoading(false);
+          console.error("Cloud save WA API error:", err);
+          showToast(`Cloud Sync Error: ${err.message} (Check Firestore Rules)`, "error");
+          return;
+        }
+      }
+
+      showToast("✅ Official Office WhatsApp API Saved Locally!", "success");
+    });
+
+    $("copy-tech-setup-link-btn")?.addEventListener("click", () => {
+      if (!waApiConfig.accessToken) {
+        showToast("First paste your Access Token & click Save!", "error");
+        return;
+      }
+      const savedFb = localStorage.getItem("srisakthi_firebase_config_v1");
+      const bundle = {
+        waApi: waApiConfig,
+        fbConfig: savedFb ? JSON.parse(savedFb) : null,
+        pins: userPins,
+        phones: techPhones
+      };
+      const encoded = btoa(encodeURIComponent(JSON.stringify(bundle)));
+      const baseUrl = window.location.origin + window.location.pathname;
+      const setupUrl = `${baseUrl}#setup=${encoded}`;
+
+      const tempInput = document.createElement("textarea");
+      tempInput.value = setupUrl;
+      document.body.appendChild(tempInput);
+      tempInput.select();
+      document.execCommand("copy");
+      document.body.removeChild(tempInput);
+
+      showToast("📲 Short 1-Click Setup Link Copied! Send it on WhatsApp to your 9 Technicians.", "success");
+    });
+
+    window.addEventListener("DOMContentLoaded", () => {
+      initFirebase();
+    });
+  </script>
+</body>
+</html>

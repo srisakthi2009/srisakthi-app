@@ -8,3 +8,6 @@ The rules publication screenshot at 17:42 showed the development project and a n
 GitHub CI: run 50799119103 — business tests and mocked browser integration success. Live acceptance is operator-reported screenshot evidence, not a direct independent database audit.
 
 Scope: integrated web app development acceptance. This is not production release approval. Full database backup download and restoration, Android packaging/device acceptance, production migration and integration with Invoice/CRM are separate work.
+
+## Android development device smoke test
+Operator screenshots, 2026-12-21 IST: original debug APK from run 50801502596 installed successfully; 19:01 dashboard loaded two active test parts, zero stock units; TEST/0001 IN at 19:05:51, balance 10; OUT at 19:08:16, balance 0; subsequent attempted OUT 10 denied as insufficient stock. Ledger shows both movements. These screenshots confirm live development login, reads, writes, ledger, and over-issue prevention on the device. Other mobile module flows, native file picker/exports, and full restore are not yet device-verified. Original APK has an observed status/navigation bar overlap; Android-only native viewport fix committed at af97b6cda22f11ebf65134c385c5ec8573112e48, pending build and physical-device recheck. No production release approval.

@@ -1,0 +1,53 @@
+name: Stores V3 DEV release package
+on:
+  push:
+    branches: [stores-v3-dev]
+    paths:
+      - '.github/workflows/stores-v3-dev-release.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    if: github.ref == 'refs/heads/stores-v3-dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm accepted app and rules source is unchanged
+        run: |
+          test "$GITHUB_REF" = refs/heads/stores-v3-dev
+          git diff --exit-code af97b6cda22f11ebf65134c385c5ec8573112e48 HEAD -- stores-v3/stores-v3-dev.html stores-v3/build-hub.mjs stores-v3/src stores-v3/android-dev stores-v3/firebase
+          grep -F 'srisakthi-stores-dev' stores-v3/stores-v3-dev.html >/dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          name: stores-v3-dev-debug
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 50813849524
+          path: release-input
+      - name: Verify exact accepted development APK and assemble release
+        run: |
+          cd release-input
+          sha256sum --check stores-v3-dev-debug.apk.sha256
+          cd ..
+          mkdir release-package
+          cp release-input/stores-v3-dev-debug.apk release-package/
+          cp stores-v3/stores-v3-dev.html release-package/
+          cp stores-v3/firebase/firestore.stage4.9.draft.rules release-package/development-rules-reference.txt
+          cp stores-v3/STAGE-5-LIVE-ACCEPTANCE.md stores-v3/STAGE-6-RELEASE-READINESS.md release-package/
+          cp stores-v3/STAGE-6.3-DEVELOPMENT-RELEASE.md release-package/START-HERE.md
+          printf 'Development only; admin-only; no production deployment\nPackage source: %s\nAccepted Android source: af97b6cda22f11ebf65134c385c5ec8573112e48\nAndroid build run: 50813849524\nBusiness and browser security CI: 50826743323\n' "$GITHUB_SHA" > release-package/SOURCE.txt
+          cd release-package
+          sha256sum * > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stores-v3-admin-only-development-release
+          path: release-package/
+          if-no-files-found: error
+          retention-days: 30

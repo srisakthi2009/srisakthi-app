@@ -279,7 +279,16 @@
                 </div>
 
                 <div>
-                  <label class="block text-xs font-bold text-slate-700 mb-1">Product <span class="text-rose-500">*</span></label>
+                  <label for="field-brand" class="block text-xs font-bold text-slate-700 mb-1">Brand <span class="text-rose-500">*</span></label>
+                  <select id="field-brand" required class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-800 focus:border-[#0F1E4A] focus:outline-none">
+                    <option value="">-- Select Brand --</option>
+                    <option value="Haier">Haier</option>
+                    <option value="Others">Others</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label for="field-product" class="block text-xs font-bold text-slate-700 mb-1">Product <span class="text-rose-500">*</span></label>
                   <select id="field-product" required class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-800 focus:border-[#0F1E4A] focus:outline-none">
                     <option value="">-- Select Product --</option>
                     <option value="Commercial AC">Commercial AC</option>
@@ -292,9 +301,9 @@
                     <option value="Small Appliances">Small Appliances</option>
                     <option value="Washing Machine">Washing Machine</option>
                     <option value="Water Heater">Water Heater</option>
+                    <option value="Other's">Other's</option>
                     <option value="TV">TV</option>
                     <option value="Chimney">Chimney</option>
-                    <option value="Other's">Other's</option>
                   </select>
                 </div>
 
@@ -521,16 +530,14 @@
         <div id="printable-invoice-area" class="bg-white rounded-2xl shadow-lg border border-slate-200 p-5 sm:p-10 text-slate-900">
           <div class="flex flex-col sm:flex-row items-center justify-between gap-4 pb-4">
             <div class="w-24 h-24 shrink-0 flex items-center justify-center bg-white">
-              <svg viewBox="0 0 100 100" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
-                <path d="M26 12 H76 V25 H39 V43 H62 V56 H26 Z" fill="#C8232C"/>
-                <path d="M62 56 H76 V88 H28 V75 H62 Z" fill="#C8232C"/>
-                <path d="M13 28 H26 V73 H59 V86 H13 Z" fill="#E6A817"/>
-                <path d="M41 26 H87 V71 H74 V39 H41 Z" fill="#E6A817"/>
+              <svg viewBox="0 0 1600 1600" width="96" height="96" xmlns="http://www.w3.org/2000/svg" aria-label="Sri Sakthi Electronics">
+                <path fill="#e60019" d="M258 8H1251V191H441V708H1341V1591H348V1408H1158V891H258Z"/>
+                <path fill="#ffce00" d="M8 348H191V1158H708V258H1591V1251H1408V441H891V1341H8Z"/>
               </svg>
             </div>
             <div class="text-center flex-1">
               <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0F1E4A]">SRI SAKTHI ELECTRONICS</h1>
-              <p class="text-sm sm:text-base italic font-semibold text-[#0F1E4A] mt-0.5">Haier Exclusive Service Partner</p>
+              <p id="prev-haier-partner" class="text-sm sm:text-base italic font-semibold text-[#0F1E4A] mt-0.5">Haier Exclusive Service Partner</p>
               <p class="text-[11px] sm:text-xs text-slate-800 mt-1.5 font-medium leading-relaxed">
                 571, Kurinji Street, New Housing Unit, Thanjavur - 613005<br class="sm:hidden" />
                 <span class="whitespace-nowrap">Mobile: 9381235459 / 7358809065</span>
@@ -1482,6 +1489,7 @@
       const mobile = $("field-cust-mobile").value.trim();
       const address = $("field-cust-address").value.trim();
       const product = $("field-product").value;
+      const brand = $("field-brand").value;
       const attendedBy = $("field-attended-by").value;
       const paymentMode = document.querySelector('input[name="paymentMode"]:checked').value;
       const paymentStatus = document.querySelector('input[name="paymentStatus"]:checked').value;
@@ -1515,6 +1523,7 @@
         address,
         mobile,
         product,
+        brand,
         attendedBy,
         paymentMode,
         paymentStatus,
@@ -1545,6 +1554,7 @@
         $("field-cust-mobile").value = "";
         $("field-cust-address").value = "";
         $("field-product").value = "";
+        $("field-brand").value = "";
         $("field-remarks").value = "";
         $("remarks-word-counter").textContent = "0 / 30 words";
         document.querySelectorAll(".charge-input").forEach(inp => (inp.value = ""));
@@ -1561,6 +1571,11 @@
       }
     });
 
+    // Older invoices predate brand selection and carried the Haier heading.
+    function showHaierPartner(inv) {
+      return !inv.brand || inv.brand === "Haier";
+    }
+
     function openInvoicePreview(inv) {
       currentPreviewInvoice = inv;
 
@@ -1568,6 +1583,7 @@
       $("prev-cust-address").textContent = inv.address;
       $("prev-cust-mobile").textContent = inv.mobile;
       $("prev-product").textContent = inv.product;
+      $("prev-haier-partner").hidden = !showHaierPartner(inv);
 
       $("prev-invoice-no").textContent = inv.invoiceNo;
       $("prev-date").textContent = inv.displayDate;
@@ -1608,7 +1624,7 @@
       const c = inv.charges || {};
       const lines = [
         `*SRI SAKTHI ELECTRONICS*`,
-        `_Haier Exclusive Service Partner, Thanjavur_`,
+        showHaierPartner(inv) ? `_Haier Exclusive Service Partner, Thanjavur_` : `_Thanjavur_`,
         `--------------------------------`,
         `*INVOICE NO:* ${inv.invoiceNo}`,
         `*Date:* ${inv.displayDate}`,

@@ -1,0 +1,558 @@
+<!doctype html><html lang="ta"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://www.gstatic.com; style-src 'unsafe-inline'; connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; form-action 'none'; base-uri 'none'; object-src 'none'"><title>Stores V3 Combined Development Live Test</title>
+<style>*{box-sizing:border-box}body{background:#f2f5f9;color:#18324a;font:16px/1.6 system-ui,Segoe UI,sans-serif;margin:0}main{max-width:880px;margin:auto;padding:24px}section{background:white;margin:16px 0;padding:22px;border:1px solid #dce4ed;border-radius:12px}h1{font-size:26px}h2{font-size:20px}label{display:block;margin-top:12px;font-weight:650}input:not([type=checkbox]){display:block;width:100%;font:inherit;padding:10px;border:1px solid #bcc6d0;border-radius:6px}button{background:#1a5b9d;color:white;border:0;border-radius:6px;padding:12px 18px;font:inherit;font-weight:700;margin:16px 0;cursor:pointer}button:disabled{opacity:.55;cursor:not-allowed}.warn{background:#fff5db;border:1px solid #e8d3a1;padding:14px;border-radius:8px}.pass{color:#116c43}.fail{color:#b22222}li{margin:6px 0}#token{overflow-wrap:anywhere}</style></head><body><main><h1>Stores V3 — Combined Live Test</h1><section><h2>Development project only</h2><strong>srisakthi-stores-dev</strong><p class="warn">இந்தச் சோதனை LIVE/ என்ற புதிய TEST Part, Supplier, Technician, Purchase மற்றும் Stock Ledger பதிவுகளை உருவாக்கும். Existing records அல்லது Production, Invoice, CRM மாற்றப்படாது. வெற்றிகரமாக முடிந்தால் சோதனை stock 0 ஆகும். Test records மற்றும் immutable ledger நீக்கப்படாது. Error ஏற்பட்டால் நடுவில் நிறுத்தப்படும்; மீண்டும் Run செய்யாமல் முடிவை அனுப்பவும்.</p></section><section><form id="run"><label for="email">Development Email</label><input id="email" type="email" required autocomplete="username"><label for="pw">Development Password</label><input id="pw" type="password" required autocomplete="current-password"><label><input id="agree" type="checkbox" required> Development-ல் புதிய TEST records உருவாக்க ஒப்புக்கொள்கிறேன்.</label><button id="go" disabled>Run Combined Live Test</button></form><p id="status" role="status">Loading…</p><p id="token"></p></section><section><h2>Test Results</h2><ol id="results"></ol><button id="save" disabled>Download Test Results</button></section></main><script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/12.17.1/firebase-app.js';
+import {initializeAuth,inMemoryPersistence,signInWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/12.17.1/firebase-auth.js';
+import {getFirestore,doc,collection,getDoc,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/12.17.1/firebase-firestore-lite.js';
+const cfg=Object.freeze({apiKey:"AIzaSyCZqJjdFb-D9fX_G_oIbesLh0wHhTMVknY",authDomain:"srisakthi-stores-dev.firebaseapp.com",projectId:"srisakthi-stores-dev",storageBucket:"srisakthi-stores-dev.firebasestorage.app",messagingSenderId:"972537613112",appId:"1:972537613112:web:0af19630ff5fbd12d2cfcd"});
+const {MAX_MIN_STOCK,normalizeSku,partDocumentId,validatePart}=(()=>{
+// Stage 4.1 — pure validation; no Firebase dependency or network access.
+const MAX_MIN_STOCK = 1000000;
+function normalizeSku(value) {
+  if (typeof value !== 'string') throw new Error('Part code must be text.');
+  const raw = value.trim();
+  if (!/^[!-~](?:[ -~]{0,62}[!-~])?$/.test(raw))
+    throw new Error('Use 1–64 printable ASCII characters (letters, numbers, slash or other symbols) in the part code.');
+  return raw.toUpperCase();
+}
+// Prefix avoids reserved Firestore IDs; encode percent before slash to avoid collisions.
+function partDocumentId(value) {
+  return 'P_' + normalizeSku(value).replaceAll('%', '%25').replaceAll('/', '%2F');
+}
+function field(value, name, max, required = true) {
+  if (typeof value !== 'string') throw new Error(name + ' must be text.');
+  const text = value.trim();
+  if ((required && !text) || Array.from(text).length > max || /[\u0000-\u001f\u007f]/u.test(text))
+    throw new Error(name + ' is invalid (maximum ' + max + ' characters).');
+  return text;
+}
+function validatePart(input) {
+  if (!input || typeof input !== 'object') throw new Error('Part details are required.');
+  const sku = normalizeSku(input.sku);
+  const minStock = input.minStock;
+  if (!Number.isSafeInteger(minStock) || minStock < 0 || minStock > MAX_MIN_STOCK)
+    throw new Error('Minimum stock must be a whole number from 0 to 1000000.');
+  return Object.freeze({
+    sku, name: field(input.name, 'Description', 160),
+    brand: field(input.brand, 'Brand', 80),
+    category: field(input.category, 'Product group', 80),
+    location: field(input.location ?? '', 'Rack / location', 80, false),
+    minStock, active: true
+  });
+}
+
+return {MAX_MIN_STOCK,normalizeSku,partDocumentId,validatePart};})();
+const {MAX_MOVEMENT_QTY,MAX_BALANCE,validateStockRequest,nextStockBalance,sameStockOperation}=(()=>{
+// Pure stock posting model — no network or Firebase imports.
+
+const MAX_MOVEMENT_QTY=1000000;
+const MAX_BALANCE=1000000000;
+function validateStockRequest(input){
+  if(!input || typeof input!=='object') throw new Error('Stock details required');
+  const sku=normalizeSku(input.sku);
+  const {type,qty,operationId}=input;
+  if(type!=='receipt' && type!=='issue') throw new Error('Only Stock IN or Stock OUT supported');
+  if(!Number.isSafeInteger(qty)||qty<1||qty>MAX_MOVEMENT_QTY) throw new Error('Quantity must be a whole number from 1 to 1000000');
+  if(typeof operationId!=='string'||!/^M_[a-f0-9]{32}$/.test(operationId)) throw new Error('Invalid operation ID');
+  if(typeof input.reference!=='string') throw new Error('Reference required');
+  const reference=input.reference.trim();
+  if(!reference||Array.from(reference).length>120||/[\u0000-\u001f\u007f-\u009f]/u.test(reference)) throw new Error('Reference must be 1–120 characters');
+  return Object.freeze({sku,partId:partDocumentId(sku),type,qty,operationId,reference});
+}
+function nextStockBalance(current, input){
+  const {type,qty}=validateStockRequest(input);
+  if(!Number.isSafeInteger(current)||current<0||current>MAX_BALANCE) throw new Error('Invalid existing balance');
+  const next=current+(type==='receipt'?qty:-qty);
+  if(next<0) throw new Error('Insufficient stock');
+  if(next>MAX_BALANCE) throw new Error('Stock capacity exceeded');
+  return next;
+}
+function sameStockOperation(movement,input,uid){
+  const v=validateStockRequest(input);
+  return !!movement&&movement.partId===v.partId&&movement.sku===v.sku&&movement.type===v.type&&movement.qty===v.qty&&movement.reference===v.reference&&movement.createdBy===uid;
+}
+
+return {MAX_MOVEMENT_QTY,MAX_BALANCE,validateStockRequest,nextStockBalance,sameStockOperation};})();
+const {supplierCode,supplierDocumentId,validateSupplier,invoiceNumber,receiptDocumentId,validateReceipt,validateReceiptLine}=(()=>{
+// Stage 4.3 — supplier and PURCHASE DRAFT only; no stock posting.
+
+function field(v,label,max,required=true){
+ if(typeof v!=='string')throw new Error(label+' must be text');
+ const s=v.trim();
+ if((required&&!s)||[...s].length>max||/[\u0000-\u001f\u007f-\u009f]/u.test(s))throw new Error('Invalid '+label);
+ return s;
+}
+function supplierCode(value){
+ const code=field(value,'supplier code',32).toUpperCase();
+ if(!/^[A-Z0-9][A-Z0-9_-]{0,31}$/.test(code))throw new Error('Supplier code must contain letters, numbers, hyphen or underscore');
+ return code;
+}
+function supplierDocumentId(code){return 'S_'+supplierCode(code);}
+function validateSupplier(input){
+ const code=supplierCode(input.code);
+ const phone=field(input.phone??'','phone',32,false);
+ if(phone&&!/^[0-9+(). -]+$/.test(phone))throw new Error('Invalid phone');
+ return {code,name:field(input.name,'supplier name',160),phone,address:field(input.address??'','address',250,false),active:true};
+}
+function invoiceNumber(value){
+ const v=field(value,'supplier invoice number',64);
+ if(!/^[!-~](?:[ -~]{0,62}[!-~])?$/.test(v))throw new Error('Invalid supplier invoice number');
+ return v.toUpperCase();
+}
+function receiptDocumentId(supplier,invoice){
+ const v=invoiceNumber(invoice).replaceAll('%','%25').replaceAll('/','%2F');
+ return 'R_'+supplierDocumentId(supplier)+'~'+v;
+}
+function validateReceipt(input){
+ const supplier=supplierCode(input.supplierCode),invoice=invoiceNumber(input.invoiceNo);
+ if(typeof input.invoiceDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(input.invoiceDate))throw new Error('Invalid invoice date');
+ const date=new Date(input.invoiceDate+'T00:00:00.000Z');
+ if(!Number.isFinite(date.valueOf())||date.toISOString().slice(0,10)!==input.invoiceDate||date.getUTCFullYear()<2000)throw new Error('Invalid invoice date');
+ return {supplierId:supplierDocumentId(supplier),invoiceNo:invoice,invoiceDate:date,status:'draft'};
+}
+function validateReceiptLine(input){
+ const sku=normalizeSku(input.sku);
+ const {qty,unitCostPaise}=input;
+ if(!Number.isSafeInteger(qty)||qty<1||qty>1000000)throw new Error('Invalid quantity');
+ if(!Number.isSafeInteger(unitCostPaise)||unitCostPaise<0||unitCostPaise>100000000)throw new Error('Invalid unit cost');
+ return {partId:partDocumentId(sku),sku,qty,unitCostPaise,lineTotalPaise:qty*unitCostPaise};
+}
+
+return {supplierCode,supplierDocumentId,validateSupplier,invoiceNumber,receiptDocumentId,validateReceipt,validateReceiptLine};})();
+const {technicianDocumentId,validateTechnician,validateIssue,returnRequest,nextReturned}=(()=>{
+
+
+function text(v,label,max,required=true){if(typeof v!=='string')throw Error('Invalid '+label);const s=v.trim();if((required&&!s)||[...s].length>max||/[\u0000-\u001f\u007f-\u009f]/u.test(s))throw Error('Invalid '+label);return s}
+function technicianDocumentId(v){const code=text(v,'technician code',32).toUpperCase();if(!/^[A-Z0-9][A-Z0-9_-]{0,31}$/.test(code))throw Error('Invalid technician code');return 'T_'+code}
+function validateTechnician(input){const id=technicianDocumentId(input.code),phone=text(input.phone??'','phone',32,false);if(phone&&!/^[0-9+(). -]+$/.test(phone))throw Error('Invalid phone');return {code:id.slice(2),name:text(input.name,'technician name',160),phone,active:true}}
+function validateIssue(input){const e=validateStockRequest({sku:input.sku,type:'issue',qty:input.qty,operationId:input.operationId,reference:input.jobRef});return {...e,technicianId:technicianDocumentId(input.technicianCode),issueId:'I_'+e.operationId.slice(2)}}
+function returnRequest(input){if(typeof input.issueId!=='string'||!/^I_[a-f0-9]{32}$/.test(input.issueId)||typeof input.operationId!=='string'||!/^M_[a-f0-9]{32}$/.test(input.operationId))throw Error('Invalid issue or movement ID');if(!Number.isSafeInteger(input.qty)||input.qty<1||input.qty>1000000)throw Error('Invalid return quantity');return {issueId:input.issueId,operationId:input.operationId,qty:input.qty}}
+function nextReturned(slip,qty){if(!Number.isSafeInteger(slip.qty)||!Number.isSafeInteger(slip.returnedQty)||slip.returnedQty<0||slip.returnedQty>slip.qty)throw Error('Invalid issue slip');if(!Number.isSafeInteger(qty)||qty<1||qty>slip.qty-slip.returnedQty)throw Error('Return exceeds outstanding quantity');return slip.returnedQty+qty}
+
+return {technicianDocumentId,validateTechnician,validateIssue,returnRequest,nextReturned};})();
+const {buildStockReport,summarizeStock,exportStockCsv}=(()=>{
+// Read-only report formatting. Never infer zero from an incomplete balance scan.
+function buildStockReport(parts,balances,{balancesComplete=false}={}){
+ const map=new Map(balances.map(b=>[b.id,b]));
+ return parts.map(p=>{
+ const b=map.get(p.id),q=b?b.availableQty:balancesComplete?0:null;
+ if(q!==null&&(!Number.isSafeInteger(q)||q<0))throw Error('Invalid stock balance: '+p.id);
+ if(!Number.isSafeInteger(p.minStock)||p.minStock<0)throw Error('Invalid minimum stock: '+p.id);
+ return {id:p.id,sku:p.sku,name:p.name,brand:p.brand,category:p.category,location:p.location??'',active:p.active===true,minStock:p.minStock,availableQty:q,state:q===null?'Unknown':q===0?'Out of stock':q<=p.minStock?'Low stock':'Available'};
+ });
+}
+function summarizeStock(rows){
+ let availableTotal=0n,low=0,out=0,unknown=0,active=0;
+ for(const r of rows){if(!r.active)continue;active++;if(r.availableQty===null){unknown++;continue}availableTotal+=BigInt(r.availableQty);if(r.state==='Out of stock')out++;else if(r.state==='Low stock')low++}
+ return {active,availableTotal:availableTotal.toString(),low,out,unknown};
+}
+// Excel-compatible UTF-8 CSV. Prefix formula-like text to prevent execution in spreadsheets.
+// Import the SKU column as text to preserve leading zeroes; CSV has no type metadata.
+function cell(value){let v=String(value??'');if(/^[\s\u0000-\u001f]*[=+@-]/u.test(v)||/^[\t\r\n]/u.test(v))v="'"+v;return '"'+v.replaceAll('"','""')+'"'}
+function exportStockCsv(rows){const fields=['sku','name','brand','category','location','minStock','availableQty','state','active'];return '\ufeff'+[fields.map(cell).join(','),...rows.map(r=>fields.map(f=>cell(r[f])).join(','))].join('\r\n')}
+
+return {buildStockReport,summarizeStock,exportStockCsv};})();
+const {CSV_HEADERS,MAX_IMPORT_ROWS,parseImportCsv,importTemplateCsv}=(()=>{
+
+const CSV_HEADERS=['Part Code','Brand','Part Description','Product Group','Rack / Bin Location','Minimum Stock'];
+const MAX_IMPORT_ROWS=200;
+function parseImportCsv(text){
+ if(typeof text!=='string'||text.length>1000000)throw Error('CSV file exceeds 1,000,000 characters');
+ const s=text.replace(/^\uFEFF/,'');
+ const rows=[];let row=[],cell='',quoted=false,closed=false;
+ function flush(){row.push(cell);cell='';closed=false}
+ function newline(){flush();if(row.some(v=>v!==''))rows.push(row);row=[];if(rows.length>MAX_IMPORT_ROWS+1)throw Error('Maximum 200 data rows per file')}
+ for(let i=0;i<s.length;i++){
+  const c=s[i];
+  if(quoted){if(c==='"'){if(s[i+1]==='"'){cell+='"';i++}else{quoted=false;closed=true}}else cell+=c;continue}
+  if(c===','){flush();continue}
+  if(c==='\n'||c==='\r'){if(c==='\r'&&s[i+1]==='\n')i++;newline();continue}
+  if(closed)throw Error('Unexpected character after quoted cell');
+  if(c==='"'){if(cell!=='')throw Error('Invalid quote');quoted=true;continue}
+  cell+=c;
+ }
+ if(quoted)throw Error('Unclosed quote');
+ if(row.length||cell!==''||closed)newline();
+ if(!rows.length)throw Error('CSV is empty');
+ const headers=rows.shift().map(x=>x.trim());
+ if(headers.length!==CSV_HEADERS.length||headers.some((x,i)=>x!==CSV_HEADERS[i]))throw Error('Use the exact template header and column order');
+ if(!rows.length)throw Error('No data rows');
+ const entries=rows.map((cells,i)=>{
+  const result={row:i+2,part:null,id:null,error:null};
+  try{
+   if(cells.length!==6)throw Error('Expected six columns');
+   const [sku,brand,name,category,location,min]=cells;
+   if(!/^\d+$/.test(min.trim()))throw Error('Minimum Stock must be a whole number');
+   result.part=validatePart({sku,brand,name,category,location,minStock:Number(min.trim())});
+   result.id=partDocumentId(result.part.sku);
+  }catch(e){result.error=e.message}
+  return result;
+ });
+ const counts=new Map();for(const r of entries)if(r.id)counts.set(r.id,(counts.get(r.id)||0)+1);
+ for(const r of entries)if(r.id&&counts.get(r.id)>1)r.error='Duplicate Part Code within file';
+ return entries;
+}
+function importTemplateCsv(){
+ return '\uFEFF'+CSV_HEADERS.join(',')+'\r\n';
+}
+
+return {CSV_HEADERS,MAX_IMPORT_ROWS,parseImportCsv,importTemplateCsv};})();
+const {BACKUP_ORG,BACKUP_LIMIT,allowedBackupPath,encodeBackupDocument,recordsDigest,createBackupEnvelope,verifyBackupEnvelope}=(()=>{
+// Read-only backup envelope for Stores V3 records. No restore writes.
+const BACKUP_ORG='sri-sakthi-electronics';
+const BACKUP_LIMIT=10000;
+const PROJECTS=['srisakthi-stores-dev','demo-stores-v3'];
+const TOP=['parts','stockBalances','stockMovements','suppliers','receipts','technicians','issueSlips'];
+const keysEqual=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join('|')===keys.slice().sort().join('|');
+function validId(v){return typeof v==='string'&&v.length>0&&v.length<=1500&&v!=='.'&&v!=='..'&&!/[\u0000-\u001f\u007f/]/.test(v)}
+function allowedBackupPath(path){
+ if(typeof path!=='string')return false;
+ const p=path.split('/');
+ if(p.some(x=>!validId(x)))return false;
+ if(p.length===2)return TOP.includes(p[0]);
+ if(p[0]!=='receipts'||p[2]!=='lines')return false;
+ return p.length===4||(p.length===6&&['posting','reversal'].includes(p[4])&&p[5]==='result');
+}
+function timestamp(v){return keysEqual(v,['__type','seconds','nanoseconds'])&&v.__type==='timestamp'&&Number.isSafeInteger(v.seconds)&&v.seconds>=-62135596800&&v.seconds<=253402300799&&Number.isSafeInteger(v.nanoseconds)&&v.nanoseconds>=0&&v.nanoseconds<1000000000}
+function scalar(v){return v===null||typeof v==='string'||typeof v==='boolean'||Number.isSafeInteger(v)||timestamp(v)}
+function encodeBackupDocument(data){
+ if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Invalid document');
+ const out=Object.create(null);
+ for(const [k,v] of Object.entries(data)){
+  if(!validId(k)||['__proto__','constructor','prototype'].includes(k))throw Error('Invalid field name');
+  if(v&&typeof v==='object'&&typeof v.toDate==='function'&&Number.isSafeInteger(v.seconds)){
+   const t={__type:'timestamp',seconds:v.seconds,nanoseconds:v.nanoseconds};if(!timestamp(t))throw Error('Invalid timestamp');out[k]=t;
+  }else if(scalar(v))out[k]=v;else throw Error('Unsupported document value: '+k);
+ }
+ return out;
+}
+function checkRecords(records){
+ if(!Array.isArray(records)||records.length>BACKUP_LIMIT)throw Error('Backup document limit exceeded');
+ const seen=new Set();
+ for(const r of records){
+  if(!keysEqual(r,['path','data'])||!allowedBackupPath(r.path)||seen.has(r.path))throw Error('Invalid or duplicate backup path');
+  seen.add(r.path);
+  if(!r.data||typeof r.data!=='object'||Array.isArray(r.data))throw Error('Invalid document data');
+  for(const [k,v] of Object.entries(r.data))if(!validId(k)||['__proto__','constructor','prototype'].includes(k)||!scalar(v))throw Error('Unsupported backup field');
+ }
+ for(const r of records){const p=r.path.split('/');if(p.length>=4&&!seen.has(p.slice(0,2).join('/')))throw Error('Missing receipt parent');if(p.length===6&&!seen.has(p.slice(0,4).join('/')))throw Error('Missing receipt line parent')}
+ return records.slice().sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+}
+function canonical(v){
+ if(Array.isArray(v))return '['+v.map(canonical).join(',')+']';
+ if(v&&typeof v==='object')return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}';
+ return JSON.stringify(v);
+}
+async function hash(v){const bytes=new TextEncoder().encode(canonical(v));if(bytes.length>20000000)throw Error('Backup exceeds 20 MB');const b=await crypto.subtle.digest('SHA-256',bytes);return Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('')}
+async function recordsDigest(records){return hash(checkRecords(records))}
+async function createBackupEnvelope(project,records,generatedAt=new Date().toISOString()){
+ if(!PROJECTS.includes(project))throw Error('Non-development project refused');
+ if(typeof generatedAt!=='string'||!Number.isFinite(Date.parse(generatedAt)))throw Error('Invalid export date');
+ const sorted=checkRecords(records);
+ const payload={schema:'stores-v3-audit-export-v1',project,organization:BACKUP_ORG,generatedAt,consistency:'two-pass-nontransactional',records:sorted,documentCount:sorted.length};
+ return {...payload,sha256:await hash(payload)};
+}
+async function verifyBackupEnvelope(b){
+ if(!keysEqual(b,['schema','project','organization','generatedAt','consistency','records','documentCount','sha256'])||b.schema!=='stores-v3-audit-export-v1'||b.organization!==BACKUP_ORG||!PROJECTS.includes(b.project)||b.consistency!=='two-pass-nontransactional'||typeof b.sha256!=='string'||!/^([a-f0-9]{64})$/.test(b.sha256))throw Error('Invalid backup envelope');
+ const expected=await createBackupEnvelope(b.project,b.records,b.generatedAt);
+ if(b.documentCount!==expected.documentCount||b.sha256!==expected.sha256)throw Error('Backup checksum or count mismatch');
+ return {documentCount:expected.documentCount,project:b.project,generatedAt:b.generatedAt,sha256:b.sha256};
+}
+
+return {BACKUP_ORG,BACKUP_LIMIT,allowedBackupPath,encodeBackupDocument,recordsDigest,createBackupEnvelope,verifyBackupEnvelope};})();
+const {postStockTransaction}=(()=>{
+// Shared transaction implementation; does not initialize Firebase.
+
+
+async function postStockTransaction(db,uid,input,checkSession=()=>{}){
+ const event=validateStockRequest(input);
+ if(!['srisakthi-stores-dev','demo-stores-v3'].includes(db.app.options.projectId))throw new Error('Non-development database refused');
+ if(!uid)throw new Error('Login required');
+ const root=doc(db,'organizations','sri-sakthi-electronics');
+ const balanceRef=doc(collection(root,'stockBalances'),event.partId);
+ const moveRef=doc(collection(root,'stockMovements'),event.operationId);
+ const partRef=doc(collection(root,'parts'),event.partId);
+ // A stale concurrent commit can be refused by the paired security rules before
+ // the SDK reports a transaction conflict. Retry from a fresh snapshot with the
+ // same idempotency key, at most three additional attempts. Authorization is
+ // still re-evaluated by Firestore for every request.
+ for(let attempt=0;;attempt++){
+ checkSession();
+ try{return await runTransaction(db,async tx=>{
+   checkSession();
+   const existing=await tx.get(moveRef);
+   if(existing.exists()){
+     if(!sameStockOperation(existing.data(),event,uid))throw new Error('Operation ID conflict');
+     return {movementId:event.operationId,replayed:true,afterQty:existing.data().afterQty};
+   }
+   const part=await tx.get(partRef);
+   if(!part.exists()||part.data().active!==true||part.data().sku!==event.sku)throw new Error('Active part required');
+   const balance=await tx.get(balanceRef);
+   const beforeQty=balance.exists()?balance.data().availableQty:0;
+   const afterQty=nextStockBalance(beforeQty,event);
+   checkSession();
+   tx.set(moveRef,{partId:event.partId,sku:event.sku,type:event.type,qty:event.qty,reference:event.reference,beforeQty,afterQty,createdBy:uid,createdAt:serverTimestamp()});
+   tx.set(balanceRef,{partId:event.partId,availableQty:afterQty,lastMovementId:event.operationId,updatedBy:uid,updatedAt:serverTimestamp()});
+   return {movementId:event.operationId,replayed:false,afterQty};
+ });}catch(err){
+   if(attempt>=3||!['permission-denied','aborted'].includes(err?.code))throw err;
+   checkSession();
+   await new Promise(resolve=>setTimeout(resolve,75*(attempt+1)+Math.random()*75));
+ }
+ }
+}
+
+return {postStockTransaction};})();
+const {postCountedPurchaseLine,createCountedReceipt,addCountedLine,finalizeCountedReceipt}=(()=>{
+// Purchase line receives stock exactly once via immutable marker + balance + ledger.
+
+
+
+async function postCountedPurchaseLine(db,uid,{receiptId,sku,operationId},checkSession=()=>{}){
+ if(!['srisakthi-stores-dev','demo-stores-v3'].includes(db.app.options.projectId))throw Error('Non-development database refused');
+ if(!uid)throw Error('Login required');
+ if(typeof receiptId!=='string'||!receiptId.startsWith('R_')||receiptId.includes('/')||receiptId.length>240)throw Error('Invalid purchase receipt ID');
+ if(typeof operationId!=='string'||!/^M_[a-f0-9]{32}$/.test(operationId))throw Error('Invalid operation ID');
+ const partId=partDocumentId(sku);
+ const root=doc(db,'organizations','sri-sakthi-electronics');
+ const receiptRef=doc(collection(root,'receipts'),receiptId),lineRef=doc(collection(receiptRef,'lines'),partId);
+ const markerRef=doc(collection(lineRef,'posting'),'result'),balanceRef=doc(collection(root,'stockBalances'),partId);
+ const moveRef=doc(collection(root,'stockMovements'),operationId),partRef=doc(collection(root,'parts'),partId);
+ for(let attempt=0;;attempt++){
+  checkSession();
+  try{return await runTransaction(db,async tx=>{
+   checkSession();
+   const marker=await tx.get(markerRef);
+   if(marker.exists()){
+     const id=marker.data().movementId,old=await tx.get(doc(collection(root,'stockMovements'),id));
+     if(!old.exists()||old.data().purchaseReceiptId!==receiptId||old.data().partId!==partId)throw Error('Posting integrity error');
+     return {movementId:id,replayed:true,afterQty:old.data().afterQty};
+   }
+   const receipt=await tx.get(receiptRef),line=await tx.get(lineRef),part=await tx.get(partRef);
+   if(!receipt.exists()||receipt.data().status!=='draft'||!line.exists())throw Error('Draft line required');
+   assertCounters(receipt.data());
+   if(receipt.data().postedCount>=receipt.data().lineCount)throw Error('Invalid posting count');
+   if(!part.exists()||part.data().active!==true||line.data().sku!==part.data().sku)throw Error('Active part required');
+   const event=validateStockRequest({sku:line.data().sku,type:'receipt',qty:line.data().qty,operationId,reference:receipt.data().invoiceNo});
+   if(event.partId!==partId)throw Error('Part mismatch');
+   const existing=await tx.get(moveRef);
+   if(existing.exists())throw Error('Operation ID conflict');
+   const balance=await tx.get(balanceRef),beforeQty=balance.exists()?balance.data().availableQty:0,afterQty=nextStockBalance(beforeQty,event);
+   checkSession();
+   tx.set(moveRef,{partId,sku:event.sku,type:'receipt',qty:event.qty,reference:event.reference,beforeQty,afterQty,purchaseReceiptId:receiptId,createdBy:uid,createdAt:serverTimestamp()});
+   tx.set(balanceRef,{partId,availableQty:afterQty,lastMovementId:operationId,updatedBy:uid,updatedAt:serverTimestamp()});
+   tx.set(markerRef,{movementId:operationId,createdBy:uid,createdAt:serverTimestamp()});
+   tx.update(receiptRef,{postedCount:receipt.data().postedCount+1,lastPostedId:partId});
+   return {movementId:operationId,replayed:false,afterQty};
+  });}catch(err){
+   if(attempt>=3||!['permission-denied','aborted'].includes(err?.code))throw err;
+   checkSession();await new Promise(r=>setTimeout(r,75*(attempt+1)+Math.random()*75));
+  }
+ }
+}
+
+
+function guard(db,uid){
+ if(!['srisakthi-stores-dev','demo-stores-v3'].includes(db.app.options.projectId))throw Error('Non-development database refused');
+ if(!uid)throw Error('Login required');
+}
+function receiptDoc(db,id){
+ if(typeof id!=='string'||!id.startsWith('R_')||id.includes('/')||id.length>240)throw Error('Invalid receipt ID');
+ return doc(db,'organizations','sri-sakthi-electronics','receipts',id);
+}
+function assertCounters(r){
+ if(!Number.isSafeInteger(r.lineCount)||!Number.isSafeInteger(r.postedCount)||r.lineCount<0||r.lineCount>1000||r.postedCount<0||r.postedCount>r.lineCount)throw Error('Unsupported receipt schema or counters');
+}
+async function createCountedReceipt(db,uid,input,checkSession=()=>{}){
+ guard(db,uid);checkSession();
+ const data=validateReceipt(input),id=receiptDocumentId(input.supplierCode,data.invoiceNo),ref=receiptDoc(db,id);
+ return runTransaction(db,async tx=>{
+  checkSession();if((await tx.get(ref)).exists())throw Error('Duplicate receipt');
+  checkSession();tx.set(ref,{...data,lineCount:0,postedCount:0,lastLineId:'',lastPostedId:'',createdBy:uid,createdAt:serverTimestamp()});return id;
+ });
+}
+async function addCountedLine(db,uid,receiptId,input,checkSession=()=>{}){
+ guard(db,uid);checkSession();
+ const line=validateReceiptLine(input),r=receiptDoc(db,receiptId),l=doc(collection(r,'lines'),line.partId);
+ return runTransaction(db,async tx=>{
+  checkSession();const [rs,ls]=await Promise.all([tx.get(r),tx.get(l)]);
+  if(!rs.exists()||rs.data().status!=='draft')throw Error('Draft receipt required');
+  const data=rs.data();assertCounters(data);
+  if(ls.exists())throw Error('Duplicate part line');
+  if(data.lineCount>=1000)throw Error('Receipt line limit reached');
+  checkSession();tx.set(l,{...line,createdBy:uid,createdAt:serverTimestamp()});tx.update(r,{lineCount:data.lineCount+1,lastLineId:line.partId});return line.partId;
+ });
+}
+async function finalizeCountedReceipt(db,uid,receiptId,checkSession=()=>{}){
+ guard(db,uid);checkSession();const ref=receiptDoc(db,receiptId);
+ return runTransaction(db,async tx=>{
+  checkSession();const r=await tx.get(ref);
+  if(!r.exists())throw Error('Receipt missing');
+  const data=r.data();assertCounters(data);
+  if(data.status==='finalized')return {receiptId,replayed:true};
+  if(data.status!=='draft'||data.lineCount===0||data.lineCount!==data.postedCount)throw Error('All non-empty receipt lines must be posted');
+  checkSession();tx.update(ref,{status:'finalized',finalizedBy:uid,finalizedAt:serverTimestamp()});return {receiptId,replayed:false};
+ });
+}
+
+return {postCountedPurchaseLine,createCountedReceipt,addCountedLine,finalizeCountedReceipt};})();
+const {beginPurchaseCancellation,reversePurchaseLine,finishPurchaseCancellation}=(()=>{
+// Stage 4.9: compensating stock OUT, no ledger deletion and no production access.
+
+
+
+const ORG='sri-sakthi-electronics';
+function guard(db,uid,id){
+ if(!['srisakthi-stores-dev','demo-stores-v3'].includes(db.app.options.projectId))throw Error('Non-development database refused');
+ if(!uid)throw Error('Login required');
+ if(typeof id!=='string'||!id.startsWith('R_')||id.includes('/')||id.length>240)throw Error('Invalid receipt ID');
+}
+function receipt(db,id){return doc(db,'organizations',ORG,'receipts',id)}
+function counters(r){if(!Number.isSafeInteger(r.lineCount)||!Number.isSafeInteger(r.postedCount)||r.postedCount<0||r.postedCount>r.lineCount||r.lineCount>1000)throw Error('Unsupported receipt schema')}
+function reversed(r){counters(r);if(!Number.isSafeInteger(r.reversedCount)||r.reversedCount<0||r.reversedCount>r.postedCount)throw Error('Invalid reversal counters')}
+function validateReason(reason){const v=typeof reason==='string'?reason.trim():'';if(!v||[...v].length>160||/[\u0000-\u001f\u007f]/.test(v))throw Error('Cancellation reason required (max 160 characters)');return v}
+async function beginPurchaseCancellation(db,uid,{receiptId,reason},check=()=>{}){
+ guard(db,uid,receiptId);const why=validateReason(reason),ref=receipt(db,receiptId);check();
+ return runTransaction(db,async tx=>{check();const s=await tx.get(ref);if(!s.exists())throw Error('Receipt missing');const r=s.data();counters(r);
+ if(['reversing','cancelled'].includes(r.status)){if(r.cancelReason!==why)throw Error('Cancellation reason conflict');return {replayed:true,status:r.status}}
+ if(!['draft','finalized'].includes(r.status))throw Error('Receipt status invalid');
+ check();tx.update(ref,{status:'reversing',cancelReason:why,cancelStartedBy:uid,cancelStartedAt:serverTimestamp(),reversedCount:0,lastReversedId:''});return {replayed:false,status:'reversing'};
+ });
+}
+async function reversePurchaseLine(db,uid,{receiptId,sku,operationId},check=()=>{}){
+ guard(db,uid,receiptId);
+ if(typeof operationId!=='string'||!/^M_[a-f0-9]{32}$/.test(operationId))throw Error('Invalid operation ID');
+ const pid=partDocumentId(sku),rref=receipt(db,receiptId),line=doc(rref,'lines',pid),orig=doc(line,'posting','result'),rev=doc(line,'reversal','result');
+ const mref=doc(db,'organizations',ORG,'stockMovements',operationId),bref=doc(db,'organizations',ORG,'stockBalances',pid);
+ for(let attempt=0;;attempt++){check();try{return await runTransaction(db,async tx=>{
+  check();const [rs,ls,os,vs]=await Promise.all([tx.get(rref),tx.get(line),tx.get(orig),tx.get(rev)]);
+  if(!rs.exists()||!ls.exists()||!os.exists())throw Error('Posted purchase line required');
+  const r=rs.data(),l=ls.data(),o=os.data();
+  if(!['reversing','cancelled'].includes(r.status))throw Error('Receipt is not reversing');
+  reversed(r);
+  if(vs.exists()){
+   const v=vs.data(),ms=await tx.get(doc(db,'organizations',ORG,'stockMovements',v.movementId));
+   if(v.originalMovementId!==o.movementId||!ms.exists()||ms.data().purchaseReversalReceiptId!==receiptId||ms.data().partId!==pid)throw Error('Reversal integrity error');
+   return {movementId:v.movementId,replayed:true,afterQty:ms.data().afterQty};
+  }
+  if(r.status!=='reversing'||r.reversedCount>=r.postedCount)throw Error('Receipt is not reversing');
+  const [old,existing,balance]=await Promise.all([tx.get(doc(db,'organizations',ORG,'stockMovements',o.movementId)),tx.get(mref),tx.get(bref)]);
+  if(!old.exists()||old.data().purchaseReceiptId!==receiptId||old.data().partId!==pid||old.data().qty!==l.qty)throw Error('Original posting integrity error');
+  if(existing.exists())throw Error('Operation ID conflict');
+  const request=validateStockRequest({sku:l.sku,type:'issue',qty:l.qty,reference:'Reversal: '+r.invoiceNo,operationId});
+  if(request.partId!==pid)throw Error('Part mismatch');
+  const beforeQty=balance.exists()?balance.data().availableQty:0,afterQty=nextStockBalance(beforeQty,request);
+  check();tx.set(mref,{partId:pid,sku:l.sku,type:'issue',qty:l.qty,reference:request.reference,beforeQty,afterQty,purchaseReversalReceiptId:receiptId,createdBy:uid,createdAt:serverTimestamp()});
+  tx.set(bref,{partId:pid,availableQty:afterQty,lastMovementId:operationId,updatedBy:uid,updatedAt:serverTimestamp()});
+  tx.set(rev,{movementId:operationId,originalMovementId:o.movementId,createdBy:uid,createdAt:serverTimestamp()});
+  tx.update(rref,{reversedCount:r.reversedCount+1,lastReversedId:pid});
+  return {movementId:operationId,replayed:false,afterQty};
+ });}catch(e){if(attempt>=3||!['permission-denied','aborted'].includes(e?.code))throw e;check();await new Promise(r=>setTimeout(r,75*(attempt+1)+Math.random()*75))}}
+}
+async function finishPurchaseCancellation(db,uid,receiptId,check=()=>{}){
+ guard(db,uid,receiptId);check();const ref=receipt(db,receiptId);
+ return runTransaction(db,async tx=>{check();const s=await tx.get(ref);if(!s.exists())throw Error('Receipt missing');const r=s.data();reversed(r);
+ if(r.status==='cancelled')return {replayed:true};
+ if(r.status!=='reversing'||r.reversedCount!==r.postedCount)throw Error('Reverse every posted line before cancellation');
+ check();tx.update(ref,{status:'cancelled',cancelledBy:uid,cancelledAt:serverTimestamp()});return {replayed:false};
+ });
+}
+
+return {beginPurchaseCancellation,reversePurchaseLine,finishPurchaseCancellation};})();
+const {postTechnicianIssue,postTechnicianReturn}=(()=>{
+
+
+
+function context(db,uid){if(!['srisakthi-stores-dev','demo-stores-v3'].includes(db.app.options.projectId))throw Error('Non-development database refused');if(!uid)throw Error('Login required');const root=doc(db,'organizations','sri-sakthi-electronics');return (c,id)=>doc(collection(root,c),id)}
+async function retry(db,check,fn){for(let a=0;;a++){check();try{return await runTransaction(db,fn)}catch(e){if(a>=3||!['permission-denied','aborted'].includes(e?.code))throw e;check();await new Promise(r=>setTimeout(r,75*(a+1)+Math.random()*75))}}}
+function moves(tx,ref,e,issueId,beforeQty,afterQty,uid){tx.set(ref('stockMovements',e.operationId),{partId:e.partId,sku:e.sku,type:e.type,qty:e.qty,reference:e.reference,beforeQty,afterQty,issueSlipId:issueId,createdBy:uid,createdAt:serverTimestamp()});tx.set(ref('stockBalances',e.partId),{partId:e.partId,availableQty:afterQty,lastMovementId:e.operationId,updatedBy:uid,updatedAt:serverTimestamp()})}
+async function postTechnicianIssue(db,uid,input,check=()=>{}){
+ const e=validateIssue(input),ref=context(db,uid);
+ return retry(db,check,async tx=>{
+ check();const slipRef=ref('issueSlips',e.issueId),existing=await tx.get(slipRef);
+ if(existing.exists()){const s=existing.data(),m=await tx.get(ref('stockMovements',e.operationId));if(s.technicianId!==e.technicianId||s.partId!==e.partId||s.qty!==e.qty||s.jobRef!==e.reference||s.createdBy!==uid||!m.exists())throw Error('Issue ID conflict');return {issueId:e.issueId,replayed:true,afterQty:m.data().afterQty}}
+ const [tech,part,balance,old]=await Promise.all([tx.get(ref('technicians',e.technicianId)),tx.get(ref('parts',e.partId)),tx.get(ref('stockBalances',e.partId)),tx.get(ref('stockMovements',e.operationId))]);
+ if(!tech.exists()||tech.data().active!==true)throw Error('Active technician required');
+ if(!part.exists()||part.data().active!==true||part.data().sku!==e.sku)throw Error('Active part required');
+ if(old.exists())throw Error('Operation ID conflict');
+ const beforeQty=balance.exists()?balance.data().availableQty:0,afterQty=nextStockBalance(beforeQty,e);
+ check();moves(tx,ref,e,e.issueId,beforeQty,afterQty,uid);
+ tx.set(slipRef,{technicianId:e.technicianId,partId:e.partId,sku:e.sku,jobRef:e.reference,qty:e.qty,returnedQty:0,issueMovementId:e.operationId,lastReturnMovementId:'',createdBy:uid,createdAt:serverTimestamp(),updatedBy:uid,updatedAt:serverTimestamp()});
+ return {issueId:e.issueId,replayed:false,afterQty}
+ });
+}
+async function postTechnicianReturn(db,uid,input,check=()=>{}){
+ const r=returnRequest(input),ref=context(db,uid);
+ return retry(db,check,async tx=>{
+ check();const slipRef=ref('issueSlips',r.issueId),snap=await tx.get(slipRef);if(!snap.exists())throw Error('Issue slip not found');const s=snap.data();
+ const old=await tx.get(ref('stockMovements',r.operationId));
+ if(old.exists()){const m=old.data();if(m.issueSlipId!==r.issueId||m.qty!==r.qty||m.type!=='receipt'||m.createdBy!==uid)throw Error('Operation ID conflict');return {issueId:r.issueId,replayed:true,afterQty:m.afterQty,returnedQty:s.returnedQty}}
+ const returnedQty=nextReturned(s,r.qty),e=validateStockRequest({sku:s.sku,type:'receipt',qty:r.qty,operationId:r.operationId,reference:s.jobRef});
+ const [part,balance]=await Promise.all([tx.get(ref('parts',e.partId)),tx.get(ref('stockBalances',e.partId))]);if(!part.exists()||part.data().active!==true)throw Error('Active part required');
+ const beforeQty=balance.exists()?balance.data().availableQty:0,afterQty=nextStockBalance(beforeQty,e);
+ check();moves(tx,ref,e,r.issueId,beforeQty,afterQty,uid);tx.update(slipRef,{returnedQty,lastReturnMovementId:r.operationId,updatedBy:uid,updatedAt:serverTimestamp()});
+ return {issueId:r.issueId,replayed:false,afterQty,returnedQty}
+ });
+}
+
+return {postTechnicianIssue,postTechnicianReturn};})();
+// Combined live scenario. Creates only new, uniquely named development test records.
+// No deletion or modification of any existing business record; completed run leaves stock zero.
+
+
+
+
+
+
+
+
+
+
+
+async function runCombinedScenario(db,uid,token,report=()=>{},check=()=>{}){
+ const project=db.app.options.projectId;
+ if(!['srisakthi-stores-dev','demo-stores-v3'].includes(project)||!uid||!/^([A-F0-9]{20})$/.test(token))throw Error('Invalid development test session');
+ const sku='LIVE/'+token,supplier='LIVE-'+token,tech='LIVE-'+token,invoice='LIVE/'+token;
+ const org=doc(db,'organizations','sri-sakthi-electronics'),ref=(c,id)=>doc(org,c,id),part=ref('parts',partDocumentId(sku)),balance=ref('stockBalances',partDocumentId(sku)),receiptId=receiptDocumentId(supplier,invoice);
+ const sr=ref('suppliers',supplierDocumentId(supplier)),tr=ref('technicians',technicianDocumentId(tech)),rr=ref('receipts',receiptId);
+ const op=n=>'M_'+token.toLowerCase()+n.toString(16).padStart(12,'0');
+ const eq=(a,b,label)=>{if(a!==b)throw Error(label+' expected '+b+', got '+a)};
+ const get=async r=>{check();const s=await getDoc(r);if(!s.exists())throw Error('Missing '+r.path);return s.data()};
+ const qty=async n=>eq((await get(balance)).availableQty,n,'Stock balance');
+ const step=async(label,fn)=>{check();await fn();report(label)};
+ const create=async(r,data)=>runTransaction(db,async tx=>{check();if((await tx.get(r)).exists())throw Error('Test document exists: '+r.path);tx.set(r,data)});
+ const audit=()=>({createdBy:uid,createdAt:serverTimestamp()});
+ const stock=(n,type,q)=>postStockTransaction(db,uid,{sku,type,qty:q,reference:'LIVE TEST '+token,operationId:op(n)},check);
+ const denied=async(fn,pattern)=>{let reason;try{await fn()}catch(e){reason=e}if(!reason||!pattern.test(reason.message))throw Error('Expected rejection not observed: '+(reason?.message||'write succeeded'))};
+ await step('New test IDs confirmed; active admin verified',async()=>{const m=await get(doc(org,'members',uid));eq(m.active,true,'Active');eq(m.role,'admin','Role');for(const r of [part,balance,sr,tr,rr])if((await getDoc(r)).exists())throw Error('Existing record detected; no writes started')});
+ await step('Part Master / CSV parsing / new part',async()=>{const rows=parseImportCsv(importTemplateCsv()+sku+',TEST,Live test only,TEST,TEST,2\r\n');eq(rows.length,1,'CSV rows');eq(rows[0].error,null,'CSV validation');const data=validatePart(rows[0].part);await create(part,{...data,...audit(),updatedBy:uid,updatedAt:serverTimestamp()});eq((await get(part)).sku,sku,'SKU')});
+ await step('Duplicate Part Code blocked',async()=>{await denied(()=>create(part,{...validatePart({sku,brand:'TEST',name:'Duplicate',category:'TEST',minStock:0}),...audit(),updatedBy:uid,updatedAt:serverTimestamp()}),/Test document exists/);eq((await get(part)).name,'Live test only','Original part')});
+ await step('Stock IN 10 / balance 10',async()=>{await stock(1,'receipt',10);await qty(10)});
+ await step('Stock OUT 2 / balance 8',async()=>{await stock(2,'issue',2);await qty(8)});
+ await step('Retry same stock operation / balance unchanged',async()=>{eq((await stock(2,'issue',2)).replayed,true,'Replay');await qty(8)});
+ await step('Excess Stock OUT blocked / balance unchanged',async()=>{await denied(()=>stock(3,'issue',9),/Insufficient/i);await qty(8);eq((await getDoc(ref('stockMovements',op(3)))).exists(),false,'Rejected ledger')});
+ await step('Supplier and technician test records created',async()=>{await create(sr,{...validateSupplier({code:supplier,name:'LIVE TEST supplier'}),...audit()});await create(tr,{...validateTechnician({code:tech,name:'LIVE TEST technician'}),...audit()});eq((await get(sr)).code,supplier,'Supplier');eq((await get(tr)).code,tech,'Technician')});
+ await step('Purchase draft (3 units) / no stock change',async()=>{eq(await createCountedReceipt(db,uid,{supplierCode:supplier,invoiceNo:invoice,invoiceDate:new Date().toISOString().slice(0,10)},check),receiptId,'Receipt ID');await addCountedLine(db,uid,receiptId,{sku,qty:3,unitCostPaise:1000},check);await qty(8)});
+ await step('Purchase posted and finalized / balance 11',async()=>{await postCountedPurchaseLine(db,uid,{receiptId,sku,operationId:op(4)},check);eq((await postCountedPurchaseLine(db,uid,{receiptId,sku,operationId:op(4)},check)).replayed,true,'Post retry');await finalizeCountedReceipt(db,uid,receiptId,check);eq((await get(rr)).status,'finalized','Receipt status');await qty(11)});
+ await step('Purchase cancellation / reversal / balance 8',async()=>{await beginPurchaseCancellation(db,uid,{receiptId,reason:'LIVE TEST only'},check);await reversePurchaseLine(db,uid,{receiptId,sku,operationId:op(5)},check);eq((await reversePurchaseLine(db,uid,{receiptId,sku,operationId:op(5)},check)).replayed,true,'Reversal retry');await finishPurchaseCancellation(db,uid,receiptId,check);eq((await get(rr)).status,'cancelled','Receipt status');await qty(8)});
+ const issueId='I_'+op(6).slice(2);
+ await step('Technician issue 2 / balance 6',async()=>{const r=await postTechnicianIssue(db,uid,{sku,technicianCode:tech,qty:2,jobRef:'LIVE TEST '+token,operationId:op(6)},check);eq(r.issueId,issueId,'Issue ID');await qty(6)});
+ await step('Technician return 2 / balance 8',async()=>{await postTechnicianReturn(db,uid,{issueId,qty:2,operationId:op(7)},check);eq((await get(ref('issueSlips',issueId))).returnedQty,2,'Returned');await qty(8)});
+ await step('Read-only stock report and CSV verified',async()=>{const data=buildStockReport([{id:part.id,...await get(part)}],[{id:part.id,...await get(balance)}],{balancesComplete:true});eq(data[0].availableQty,8,'Report quantity');if(!exportStockCsv(data).includes(sku))throw Error('CSV missing SKU')});
+ await step('Test-only Stock OUT 8 / final balance zero',async()=>{await stock(8,'issue',8);await qty(0)});
+ await step('Test-scope backup checksum verified',async()=>{const line=doc(rr,'lines',part.id),records=[];for(const r of [part,balance,sr,tr,rr,line,doc(line,'posting','result'),doc(line,'reversal','result'),ref('issueSlips',issueId),...[1,2,4,5,6,7,8].map(n=>ref('stockMovements',op(n)))])records.push({path:r.path.split('/').slice(2).join('/'),data:encodeBackupDocument(await get(r))});const b=await createBackupEnvelope(project,records);eq((await verifyBackupEnvelope(b)).documentCount,16,'Test backup count')});
+ return {sku,supplier,tech,receiptId,issueId,finalQty:0};
+}
+
+const app=initializeApp(cfg,'stores-v3-combined-live-dev');
+if(app.options.projectId!=='srisakthi-stores-dev'||app.options.authDomain!=='srisakthi-stores-dev.firebaseapp.com')throw Error('Wrong project');
+const auth=initializeAuth(app,{persistence:inMemoryPersistence}),db=getFirestore(app),org=doc(db,'organizations','sri-sakthi-electronics'),$=id=>document.getElementById(id);
+let ran=false,token='',logs=[];
+function add(label){logs.push('PASS — '+label);const li=document.createElement('li');li.className='pass';li.textContent=logs.at(-1);$('results').append(li)}
+function error(e){const li=document.createElement('li');li.className='fail';li.textContent='FAIL — '+(e.code||e.message);logs.push(li.textContent);$('results').append(li)}
+async function verifyDenied(){try{await getDoc(org)}catch(e){if(e.code==='permission-denied')return;throw e}throw Error('Unauthenticated organization read unexpectedly allowed')}
+$('run').addEventListener('submit',async e=>{e.preventDefault();if(ran)return;ran=true;$('go').disabled=true;let pw=$('pw').value;$('pw').value='';let stage='Before test writes';
+try{await verifyDenied();add('Before login: read denied');const {user}=await signInWithEmailAndPassword(auth,$('email').value,pw);pw='';const check=()=>{if(auth.currentUser?.uid!==user.uid)throw Error('Session ended')};const m=await getDoc(doc(org,'members',user.uid));if(!m.exists()||m.data().role!=='admin'||m.data().active!==true)throw Error('Active development admin required');add('Development login and admin verified');
+token=Array.from(crypto.getRandomValues(new Uint8Array(10)),x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();$('token').textContent='Test Part Code: LIVE/'+token;stage='Test records may exist';$('status').textContent='Running combined test… please wait';await runCombinedScenario(db,user.uid,token,add,check);await signOut(auth);await verifyDenied();add('Logout: read denied');$('status').className='pass';$('status').textContent='ALL '+logs.length+' CHECKS PASSED — Final test stock 0. Test records retained.';}catch(e){error(e);$('status').className='fail';$('status').textContent='STOPPED — '+stage+'. Do not repeat. Send screenshot / results.';try{await signOut(auth)}catch{}}finally{pw='';$('save').disabled=false}});
+$('save').addEventListener('click',()=>{const a=document.createElement('a'),u=URL.createObjectURL(new Blob(['Development only\nTest token: '+token+'\n'+$('status').textContent+'\n'+logs.join('\n')],{type:'text/plain'}));a.href=u;a.download='stores-v3-live-test-'+(token||'before-writes')+'.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)});
+$('go').disabled=false;$('status').textContent='Ready — Development only';
+</script></body></html>

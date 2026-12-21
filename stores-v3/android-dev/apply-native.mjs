@@ -1,0 +1,12 @@
+import fs from 'node:fs';
+const dir='android/app/src/main/java/com/srisakthi/storesv3/dev';
+fs.mkdirSync(dir,{recursive:true});
+for(const name of ['MainActivity.java','StoresFilePlugin.java'])fs.copyFileSync('native/'+name,dir+'/'+name);
+const manifest='android/app/src/main/AndroidManifest.xml';
+let s=fs.readFileSync(manifest,'utf8');
+if(!s.includes('<application'))throw Error('Missing application manifest');
+s=s.replace(/android:allowBackup="[^"]+"/,'android:allowBackup="false"');
+if(!/android:allowBackup="false"/.test(s))s=s.replace('<application','<application android:allowBackup="false"');
+if(!s.includes('android:usesCleartextTraffic='))s=s.replace('<application','<application android:usesCleartextTraffic="false"');
+else s=s.replace(/android:usesCleartextTraffic="[^"]+"/,'android:usesCleartextTraffic="false"');
+fs.writeFileSync(manifest,s);

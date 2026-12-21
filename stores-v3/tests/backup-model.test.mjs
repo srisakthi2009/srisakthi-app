@@ -1,0 +1,18 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {allowedBackupPath,encodeBackupDocument,recordsDigest,createBackupEnvelope,verifyBackupEnvelope} from '../src/services/backup-model.mjs';
+const project='demo-stores-v3',time='2024-01-01T00:00:00.000Z';
+const records=[{path:'parts/P_A',data:{sku:'A',minStock:0}},{path:'receipts/R_1',data:{status:'draft'}},{path:'receipts/R_1/lines/P_A',data:{sku:'A',qty:1}},{path:'receipts/R_1/lines/P_A/posting/result',data:{movementId:'M_1'}}];
+test('allowed business paths only',()=>{for(const x of ['parts/P_A','stockBalances/P_A','receipts/R_1/lines/P_A/reversal/result','technicians/T_A','issueSlips/I_A'])assert.equal(allowedBackupPath(x),true);for(const x of ['members/uid','customers/x','invoices/x','connectionTests/uid','receipts/R_1/lines/P_A/other/result','../parts','parts/','parts/P_A/extra','organizations/other'])assert.equal(allowedBackupPath(x),false)});
+test('timestamp nanoseconds preserved',()=>{const v=encodeBackupDocument({createdAt:{seconds:123,nanoseconds:456,toDate(){return new Date(0)}}});assert.deepEqual(v.createdAt,{__type:'timestamp',seconds:123,nanoseconds:456})});
+test('unknown object rejected',()=>assert.throws(()=>encodeBackupDocument({bad:{data:'x'}}),/Unsupported/));
+test('prototype field denied',()=>assert.throws(()=>encodeBackupDocument(JSON.parse('{"__proto__":1}')),/field/));
+test('envelope checksum verified',async()=>{const b=await createBackupEnvelope(project,records,time);const r=await verifyBackupEnvelope(b);assert.equal(r.documentCount,4);assert.equal(r.sha256.length,64)});
+test('stable digest independent of ordering',async()=>{assert.equal(await recordsDigest(records),await recordsDigest(records.slice().reverse()))});
+test('tampering rejected',async()=>{const b=await createBackupEnvelope(project,records,time);b.records[0].data={sku:'B'};await assert.rejects(verifyBackupEnvelope(b),/checksum/)});
+test('count tampering rejected',async()=>{const b=await createBackupEnvelope(project,records,time);b.documentCount++;await assert.rejects(verifyBackupEnvelope(b),/checksum/)});
+test('nondevelopment fails',async()=>await assert.rejects(createBackupEnvelope('production',records,time),/Non-development/));
+test('duplicate doc denied',async()=>await assert.rejects(createBackupEnvelope(project,[records[0],records[0]],time),/duplicate/));
+test('missing receipt parent denied',async()=>await assert.rejects(createBackupEnvelope(project,[records[2]],time),/parent/));
+test('missing line parent denied',async()=>await assert.rejects(createBackupEnvelope(project,[records[1],records[3]],time),/parent/));
+test('no records permitted',async()=>{const b=await createBackupEnvelope(project,[],time);assert.equal((await verifyBackupEnvelope(b)).documentCount,0)});
+test('invalid nested type and unsafe integer denied',async()=>{for(const data of [{x:{bad:1}},{x:1.1},{x:Number.MAX_SAFE_INTEGER+1}])await assert.rejects(createBackupEnvelope(project,[{path:'parts/P_A',data}],time),/Unsupported/)});

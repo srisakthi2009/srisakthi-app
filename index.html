@@ -586,7 +586,7 @@
                 </div>
                 <div class="flex gap-2">
                   <span class="font-bold text-slate-700 w-28 shrink-0">Payment Mode:</span>
-                  <span id="prev-payment-mode" class="font-bold text-slate-900"></span>
+                  <span id="prev-payment-mode" style="display:inline-block;border:1px solid currentColor;border-radius:4px;padding:1px 4px;font-weight:800"></span>
                 </div>
               </div>
             </div>
@@ -686,6 +686,7 @@
       <!-- ==================== VIEW D: ADMIN DAILY ACCOUNTS & OFFICE HANDOVER DASHBOARD ==================== -->
       <section id="view-finance" class="hidden max-w-5xl mx-auto space-y-4">
         <style>
+          #view-finance [hidden]{display:none!important}
           #view-finance article{background:white;border:1px solid #dae3ec;border-radius:16px;padding:18px}
           #view-finance h3{font-weight:800;color:#102451;margin-bottom:10px}
           #view-finance label{display:block;font-size:13px;font-weight:600;min-width:0}
@@ -702,11 +703,14 @@
         </div>
         <article id="fin-gate">
           <h3 id="fin-title">Owner passphrase</h3>
-          <p>Manual entries are encrypted in this browser only. Keep your passphrase safe. There is no password recovery or cloud sync.</p>
+          <p>Entries stay encrypted on this device. Back up manually after changes. To restore, enter the original passphrase and choose a backup. No password recovery.</p>
           <form id="fin-open" class="space-y-3">
             <label>Owner passphrase (12+ characters)<input type="password" required minlength="12" id="fin-password"></label>
             <label id="fin-repeat-label">Confirm passphrase<input type="password" id="fin-repeat"></label>
             <button>Open accounts</button>
+            <button type="button" id="fin-list">List cloud backups</button>
+            <select hidden id="fin-versions" aria-label="Backup date"></select>
+            <button type="button" hidden id="fin-restore">Restore selected backup</button>
           </form>
         </article>
         <div id="fin-body" hidden class="space-y-4">
@@ -714,7 +718,7 @@
             <div class="flex flex-wrap items-end gap-3">
               <label>From<input type="date" id="fin-from"></label>
               <label>Through<input type="date" id="fin-to"></label>
-              <button id="fin-all">All dates</button><button id="fin-export">Export CSV</button>
+              <button id="fin-all">All dates</button><button id="fin-backup">Back up to cloud</button><button id="fin-export">Export CSV</button>
             </div>
             <div id="fin-summary" class="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-4"></div>
             <p>Balances include earlier entries through the end date. Record GPay receipts once. Use Transfer to move a GPay balance into Bank.</p>
@@ -724,10 +728,10 @@
             <h3>Record a transaction</h3>
             <p>Choose Invoice receipt to confirm the actual account and date for a settled bill. Only recorded receipts count toward balances.</p>
             <form id="fin-add" class="grid sm:grid-cols-3 gap-3 items-end">
-              <label>Entry<select id="fin-type"><option>Invoice receipt</option><option>Expense</option><option>Other income</option><option>Transfer</option><option>Opening balance</option></select></label>
+              <label>Entry<select id="fin-type"><option>Invoice receipt</option><option>Expense</option><option>Other income</option><option>Transfer</option><option>Opening balance</option><option>Advance return</option><option>Incentive paid</option></select></label>
               <label>Date<input required type="date" id="fin-date"></label>
               <label>Account / From<select id="fin-account"><option>Cash</option><option>GPay</option><option>Bank</option></select></label>
-              <label id="fin-inv-wrap" class="sm:col-span-2">Settled invoice<select id="fin-inv"></select></label>
+              <label id="fin-person-wrap">Technician<select id="fin-person"></select></label><label id="fin-inv-wrap" class="sm:col-span-2">Settled invoice<select id="fin-inv"></select></label>
               <label id="fin-target-wrap">Transfer to<select id="fin-target"><option>Bank</option><option>Cash</option><option>GPay</option></select></label>
               <label>Amount (₹)<input type="number" step=".01" min=".01" max="999999999" required id="fin-amount"></label>
               <label class="sm:col-span-2">Category / details<input maxlength="160" list="fin-choices" id="fin-note" placeholder="e.g. Petrol · Vinoth"><datalist id="fin-choices"><option>Petrol</option><option>Office rent</option><option>Electricity</option><option>Travel</option><option>Courier</option><option>Tools</option><option>Freelancer payment</option></datalist></label>
@@ -735,7 +739,7 @@
             </form>
           </article>
           <article><h3>Freelancers · by invoice date</h3><p>Collection advances and earned incentives are shown separately. No automatic deductions or salary calculations.</p><div id="fin-tech" class="grid sm:grid-cols-2 gap-3"></div></article>
-          <article><h3>Account ledger</h3><p>Scroll across for details. Void preserves the original entry in the history.</p><div class="overflow-x-auto"><table class="w-full"><thead><tr><th>Date</th><th>Entry</th><th>Account</th><th>Amount ₹</th><th>Action</th><th>Details</th></tr></thead><tbody id="fin-rows"></tbody></table></div></article>
+          <article><h3>Technician settlements · all dates</h3><div id="fin-dues" class="space-y-2 text-sm"></div></article><article><h3>Account ledger</h3><p>Scroll across for details. Void preserves the original entry in the history.</p><div class="overflow-x-auto"><table class="w-full"><thead><tr><th>Date</th><th>Entry</th><th>Account</th><th>Amount ₹</th><th>Action</th><th>Details</th></tr></thead><tbody id="fin-rows"></tbody></table></div></article>
         </div>
       </section>
       <section id="view-admin-dashboard" class="hidden space-y-6">
@@ -912,6 +916,7 @@
             </table>
           </div>
         </div>
+        <details class="rounded-xl bg-white p-4"><summary>Cancelled invoices · all dates</summary><div id="cancel-list"></div></details>
       </section>
 
       <!-- ==================== VIEW E: ADMIN PIN & TECHNICIAN PHONE SETTINGS ==================== -->
@@ -984,6 +989,8 @@
             <h2 class="text-lg font-extrabold">Technician WhatsApp Numbers & Login PINs</h2>
             <p class="text-xs text-blue-200">Set a unique four-digit PIN. Reset or lock ends existing access.</p>
           </div>
+          <button class="m-4 rounded-xl bg-blue-900 text-white p-3" id="new-tech">+ Add technician</button>
+          <p class="px-5 text-sm">Active display names appear on the login page. Lock to deactivate without removing past bills.</p>
           <div class="p-5 sm:p-6 space-y-3" id="pin-settings-list"></div>
         </div>
         <section class="bg-white rounded-2xl p-5">
@@ -1001,7 +1008,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, setPersistence, browserSessionPersistence, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import { getFirestore, writeBatch, query, where, orderBy, limit, runTransaction, increment, serverTimestamp, doc, getDocFromServer, setDoc, updateDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+    import { getFirestore, writeBatch, query, where, orderBy, limit, runTransaction, increment, serverTimestamp, doc, getDocFromServer, setDoc, updateDoc, getDocs, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     const TECHNICIANS = [
       "A Vinoth",
@@ -1030,7 +1037,19 @@
       accessToken: "",
       templateName: "service_invoice_bill"
     };
-    let allInvoices = [];
+    let allInvoices = [], cancelledBills=[];
+    const directory=new Map();
+    const labelFor=id=>profiles[id]?.label || directory.get(id)?.label || id;
+    function syncNames(){
+      for(const id of directory.keys()) if(!TECHNICIANS.includes(id))TECHNICIANS.push(id);
+      for(const key of ["activity-filter","login-user-select"]){
+        const list=$(key), old=list.value;
+        list.replaceChildren(list.options[0]);
+        for(const id of TECHNICIANS) if(key==="activity-filter" || directory.get(id)?.enabled!==false)
+          list.add(new Option(labelFor(id),id));
+        list.value=old;
+      }
+    }
     let currentPreviewInvoice = null;
     let adminDateFilter = "today";
     let adminCustomDateStr = "";
@@ -1126,6 +1145,11 @@
         await setPersistence(auth, browserSessionPersistence);
         db = getFirestore(app);
         await auth.authStateReady();
+        onSnapshot(collection(db,"sseDirectory"),snap=>{
+          directory.clear();
+          snap.forEach(d=>directory.set(d.id,d.data()));
+          syncNames();
+        },()=>showToast("Staff directory unavailable. Check rules.","error"));
         if (auth.currentUser) await signOut(auth);
         setLoading(false);
         $("login-screen").classList.remove("hidden");
@@ -1162,7 +1186,13 @@
       }
       watch(counterRef(),s=>{sequence=s.data()?.n || 0;updateInvoiceNumberFields();});
       watch(admin ? bills : query(bills,where("attendedBy","==",currentUserRole)),s=>{
-        allInvoices=mergeInvoicesList([],s.docs.map(d=>d.data()));
+        const bills=mergeInvoicesList([],s.docs.map(d=>d.data()));
+        allInvoices=bills.filter(i=>!i.cancelled);
+        cancelledBills=bills.filter(i=>i.cancelled);
+        if(currentPreviewInvoice && !$("view-invoice-preview").classList.contains("hidden")){
+          const fresh=bills.find(b=>b.invoiceNo===currentPreviewInvoice.invoiceNo);
+          if(fresh && fresh.rev!==currentPreviewInvoice.rev)openInvoicePreview(fresh);
+        }
         refreshActiveViews();
         if(admin) renderActivity();
       });
@@ -1194,7 +1224,7 @@
       }
       watch(collection(db,"sseStaff"),s=>{
         profiles={};techPhones={};
-        for(const d of s.docs){profiles[d.id]=d.data();techPhones[d.id]=d.data().phone || "";}
+        for(const d of s.docs){if(!TECHNICIANS.includes(d.id))TECHNICIANS.push(d.id);profiles[d.id]=d.data();techPhones[d.id]=d.data().phone || "";}
         if (!$("view-pin-settings").classList.contains("hidden")) renderPinSettings();
         refreshActiveViews();
       });
@@ -1335,8 +1365,9 @@
         key = salt = snapshot = null;
         entries = [];
         field("open").reset();
+        field("versions").hidden=field("restore").hidden=true;
         field("add").reset();
-        for (const name of ["rows","summary","tech","inv","check"]) field(name).replaceChildren();
+        for (const name of ["rows","summary","tech","inv","check","dues","person","versions"]) field(name).replaceChildren();
         field("body").hidden = field("lock").hidden = true;
         field("gate").hidden = false;
       }
@@ -1363,23 +1394,58 @@
         snapshot = value;
         entries = next;
       }
-      field("open").onsubmit = async event => {
-        event.preventDefault();
+      field("backup").onclick=async()=>{
+        if(!allowed()||busy||!key)return;
+        if(snapshot.length>950000)return showToast("Backup too large. Export CSV and keep local copy.","error");
+        busy=true;
+        try{
+          await setDoc(doc(collection(db,"sseBackups")),{payload:snapshot,at:serverTimestamp(),count:entries.length});
+          showToast("Encrypted backup saved","success");
+        }catch{showToast("Cloud backup failed. Keep this browser copy.","error");}
+        finally{busy=false;}
+      };
+      field("list").onclick=async()=>{
+        if(!allowed()||busy)return;
+        const session=generation;
+        try{
+          const versions=await getDocs(query(collection(db,"sseBackups"),orderBy("at","desc"),limit(20)));
+          if(session!==generation || !allowed())return;
+          field("versions").replaceChildren(...versions.docs.map(d=>new Option(d.data().at.toDate().toLocaleString()+" · "+d.data().count+" entries",d.id)));
+          field("versions").hidden=field("restore").hidden=versions.empty;
+          if(versions.empty)showToast("No cloud backups yet","info");
+        }catch{showToast("Cannot read backups","error");}
+      };
+      field("restore").onclick=()=>unlock(null,true);
+      field("open").onsubmit=event=>unlock(event,false);
+      async function unlock(event,restore){
+        event?.preventDefault();
         if (!allowed() || busy) return;
         const session = generation;
         const pass = field("password").value;
-        const raw = localStorage.getItem(storageKey);
-        if (!raw && (pass.trim().length < 12 || pass !== field("repeat").value))
+        const prior=localStorage.getItem(storageKey); let raw=prior;
+        if (!restore && !raw && (pass.trim().length < 12 || pass !== field("repeat").value))
           return showToast("Enter matching passphrases of at least 12 characters","error");
         if (!crypto.subtle) return showToast("Open with HTTPS or localhost","error");
         busy = true;
         try {
+          if(restore){
+            raw=(await getDocFromServer(doc(db,"sseBackups",field("versions").value))).data().payload;
+            if(!raw)throw Error();
+          }
           const stored = raw && JSON.parse(raw);
           const s = stored ? new Uint8Array(stored.salt) : bytes(16);
           const material = await crypto.subtle.importKey("raw",encode(pass),"PBKDF2",false,["deriveKey"]);
           const derived = await crypto.subtle.deriveKey({name:"PBKDF2",salt:s,iterations:600000,hash:"SHA-256"},material,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
           const data = stored ? JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:new Uint8Array(stored.iv)},derived,new Uint8Array(stored.data)))) : [];
           if (session !== generation || !allowed()) return;
+          if(restore){
+            if(!Array.isArray(data)||data.some(e=>!Number.isSafeInteger(e.amount)||typeof e.date!=="string"))throw Error();
+            if(!confirm("Replace this device ledger with "+data.length+" entries? No merge. Back up any unsaved changes first."))return;
+            if(localStorage.getItem(storageKey)!==prior)throw Error();
+            if(prior && prior!==raw)await setDoc(doc(collection(db,"sseBackups")),{payload:prior,at:serverTimestamp(),count:"Pre-restore"});
+            if(session!==generation || !allowed() || localStorage.getItem(storageKey)!==prior)throw Error();
+            localStorage.setItem(storageKey,raw);
+          }
           key = derived; salt = s; snapshot = raw; entries = data;
           if (!raw) await save([]);
           if (session !== generation) return;
@@ -1398,8 +1464,22 @@
       window.addEventListener("storage",e => { if (allowed() && (!e.key || e.key===storageKey)) enter(); });
       const inRange = d => (!field("from").value || d >= field("from").value) && (!field("to").value || d <= field("to").value);
       const findBill = id => allInvoices.find(b => String(b.invoiceNo) === id);
+      const settles=t=>["Advance return","Incentive paid"].includes(t);
+      function totals(id,through="9999-12-31"){
+        let advance=0,earned=0,returned=0,paid=0;
+        for(const b of allInvoices)if(b.attendedBy===id && b.isoDate<=through){
+          advance+=paise(advanceAmount(b));earned+=incentivePaise(b).earned;
+        }
+        for(const e of entries)if(!e.voided && e.person===id && e.date<=through){
+          if(e.type==="Advance return")returned+=e.amount;
+          if(e.type==="Incentive paid")paid+=e.amount;
+        }
+        return {advance,earned,returned,paid,"Advance return":advance-returned,"Incentive paid":earned-paid};
+      }
       function updateForm() {
         const type = field("type").value;
+        field("person-wrap").style.display=settles(type)?"block":"none";
+        field("person").required=settles(type);
         const invoice = type === "Invoice receipt";
         field("inv-wrap").style.display = invoice ? "block" : "none";
         field("target-wrap").style.display = type === "Transfer" ? "block" : "none";
@@ -1444,9 +1524,14 @@
           if (!bill || bill.isoDate > date || amount !== paise(receivedAmount(bill)) || active.some(e => e.invoice === invoice))
             return showToast("Check invoice, receipt date and amount","error");
         }
-        commit([...entries,{type,date,account,target,invoice,note,amount}]);
+        const person=settles(type)?value("person"):"";
+        if(settles(type)){
+          if(!person || amount>Math.min(totals(person,date)[type],totals(person)[type]))return showToast("Amount exceeds outstanding balance","error");
+          if(!confirm(type+" · "+labelFor(person)+" · "+money(amount)+" · "+account+" · "+date))return;
+        }
+        commit([...entries,{type,date,account,target,invoice,note,amount,person}]);
       };
-      const details = e => [e.invoice && "#" + e.invoice,e.note].filter(Boolean).join(" · ");
+      const details = e => [e.person && labelFor(e.person),e.invoice && "#" + e.invoice,e.note].filter(Boolean).join(" · ");
       function render() {
         if (!allowed() || !key) return;
         field("from").max = field("to").value;
@@ -1466,9 +1551,9 @@
           }
           const selected = inRange(e.date);
           if (!e.voided && (!field("to").value || e.date <= field("to").value)) {
-            balances[e.account] += e.target || e.type==="Expense" ? -e.amount : e.amount;
+            balances[e.account] += e.target || ["Expense","Incentive paid"].includes(e.type) ? -e.amount : e.amount;
             if (e.target) balances[e.target] += e.amount;
-            if (selected && e.type==="Expense") expense += e.amount;
+            if (selected && ["Expense","Incentive paid"].includes(e.type)) expense += e.amount;
             if (selected && ["Invoice receipt","Other income"].includes(e.type)) income += e.amount;
           }
           if (!selected) continue;
@@ -1501,6 +1586,22 @@
           tech.set(name,totals);
         }
         select.value = previous;
+        const people=field("person"), old=people.value;
+        people.replaceChildren(new Option("Choose technician",""));
+        field("dues").textContent="No settlements due";
+        let shown=false;
+        for(const id of TECHNICIANS){
+          const t=totals(id), a=t["Advance return"], i=t["Incentive paid"];
+          people.add(new Option(labelFor(id),id));
+          if(!t.advance&&!t.earned&&!t.returned&&!t.paid)continue;
+          if(!shown)field("dues").replaceChildren();
+          shown=true;
+          const row=document.createElement("p");
+          row.textContent=labelFor(id)+" · Returned "+money(t.returned)+" · Advance outstanding "+money(a)+" · Incentive paid "+money(t.paid)+" · Pending "+money(i);
+          if(a<0||i<0){row.style.color="#be123c";row.prepend("Review overpayment · ");}
+          field("dues").append(row);
+        }
+        people.value=old;
         updateForm();
         field("check").textContent = (select.length-1)+" settled receipts awaiting entry across all dates. "+(conflicts? conflicts+" changed or missing invoices. Review saved amounts before relying on balances.":"");
         const summary = field("summary");
@@ -1517,7 +1618,7 @@
         for (const [name,t] of tech) {
           const card = document.createElement("div");
           card.className = "rounded-xl bg-slate-50 p-3 font-bold";
-          card.textContent = name;
+          card.textContent = labelFor(name);
           const p = document.createElement("p");
           p.textContent = "Advance "+money(t.advance)+" · Incentive "+money(t.earned)+" · Due "+money(t.due);
           card.append(p); field("tech").append(card);
@@ -1544,8 +1645,8 @@
 
       const isAdmin = role === "ADMIN";
       $("tab-finance").classList.toggle("hidden",!isAdmin);
-      $("nav-user-badge").textContent = isAdmin ? "ADMIN (Office)" : role;
-      $("field-attended-by").value = isAdmin ? "Office Admin" : role;
+      $("nav-user-badge").textContent = isAdmin ? "ADMIN (Office)" : labelFor(role);
+      $("field-attended-by").value = isAdmin ? "Office Admin" : labelFor(role);
       updateInvoiceNumberFields();
 
       if (isAdmin) {
@@ -1674,7 +1775,7 @@
       const address = $("field-cust-address").value.trim();
       const product = $("field-product").value;
       const brand = $("field-brand").value;
-      const attendedBy = $("field-attended-by").value;
+      const attendedBy = currentUserRole==="ADMIN"?"Office Admin":currentUserRole;
       const paymentMode = document.querySelector('input[name="paymentMode"]:checked').value;
       const paymentStatus = document.querySelector('input[name="paymentStatus"]:checked').value;
       const remarks = $("field-remarks").value.trim();
@@ -1708,7 +1809,7 @@
         mobile,
         product,
         brand,
-        attendedBy,
+        attendedBy, attendedLabel:labelFor(attendedBy),
         paymentMode,
         paymentStatus,
         officeReceived: currentUserRole === "ADMIN" && paymentStatus === "Paid",
@@ -1771,8 +1872,9 @@
 
       $("prev-invoice-no").textContent = inv.invoiceNo;
       $("prev-date").textContent = inv.displayDate;
-      $("prev-attended-by").textContent = inv.attendedBy;
-      $("prev-payment-mode").textContent = `${inv.paymentMode} (${inv.paymentStatus})`;
+      $("prev-attended-by").textContent = inv.attendedLabel || labelFor(inv.attendedBy);
+      $("prev-payment-mode").textContent = inv.cancelled?"CANCELLED":inv.paymentMode+" · "+(inv.paymentStatus==="Paid"?"PAID":"DUE");
+      $("prev-payment-mode").style.color=!inv.cancelled && inv.paymentStatus==="Paid"?"#046947":"#af1829";
 
       const c = inv.charges || {};
       $("prev-amt-service").textContent = formatINR(c.serviceCharges || 0);
@@ -1815,7 +1917,7 @@
         `*Date:* ${inv.displayDate}`,
         `*Customer:* ${inv.customerName}`,
         `*Product:* ${inv.product}`,
-        `*Attended By:* ${inv.attendedBy}`,
+        `*Attended By:* ${inv.attendedLabel || labelFor(inv.attendedBy)}`,
         `*Payment:* ${inv.paymentMode} (${inv.paymentStatus})`,
         `--------------------------------`,
         `*CHARGES BREAKDOWN:*`
@@ -2040,7 +2142,7 @@
         .filter(i => i.paymentStatus === "Paid")
         .reduce((sum, i) => sum + (i.grandTotal || 0), 0);
 
-      $("my-invoices-subtitle").textContent = `${myBills.length} total bills generated by ${currentUserRole}`;
+      $("my-invoices-subtitle").textContent = `${myBills.length} total bills generated by ${labelFor(currentUserRole)}`;
       $("my-total-collection").textContent = `₹${formatINR(totalCollected)}`;
 
       const list = $("my-invoices-list");
@@ -2179,7 +2281,7 @@
       const form = dialog.querySelector("form");
       const [cash, full, cancel, save, reopen] = form.querySelectorAll("button");
       const input = form.querySelector("input");
-      form.querySelector("p").textContent = `#${inv.invoiceNo} · ${inv.attendedBy} · ₹${formatINR(total / 100)}`;
+      form.querySelector("p").textContent = `#${inv.invoiceNo} · ${inv.attendedLabel || labelFor(inv.attendedBy)} · ₹${formatINR(total / 100)}`;
       input.max = total / 100;
       function refresh() {
         const value = Math.round(input.valueAsNumber * 100);
@@ -2216,7 +2318,7 @@
         try {
           if (db && firebaseUser) {
             const ref = doc(db, "sseInvoices", `INV_${inv.invoiceNo}`);
-            await updateDoc(ref, patch);
+            await revise(inv,patch,settled?"Handover settled":"Handover reopened");
           }
           const current = allInvoices.find(i => i.invoiceNo === inv.invoiceNo);
           if (current) Object.assign(current, patch);
@@ -2269,12 +2371,41 @@
         card.innerHTML = `<div class="flex justify-between gap-2 font-bold text-teal-900">
           <span></span><strong>${money(row.earned)}</strong></div>
           <div class="mt-1 text-xs text-slate-600">AMC ${money(row.amc)} · Accessories ${money(row.accessories)}</div>`;
-        card.querySelector("span").textContent = name;
+        card.querySelector("span").textContent = labelFor(name);
         list.append(card);
       }
     }
 
+    async function revise(inv,patch,reason){
+      const ref=doc(db,"sseInvoices","INV_"+inv.invoiceNo);
+      await runTransaction(db,async tx=>{
+        const before=(await tx.get(ref)).data();
+        if(before.cancelled || before.rev!==inv.rev)throw Error("Stale bill");
+        const rev=(before.rev||0)+1, changes={};
+        for(const k of Object.keys(patch))changes[k]={from:before[k]??null,to:patch[k]};
+        tx.set(doc(ref,"history",String(rev)),{rev,reason,changes,at:serverTimestamp(),by:firebaseUser.uid});
+        tx.update(ref,{...patch,rev});
+      });
+    }
+    async function billHistory(inv){
+      const docs=await getDocs(query(collection(db,"sseInvoices","INV_"+inv.invoiceNo,"history"),orderBy("rev","desc")));
+      alert("Invoice #"+inv.invoiceNo+" · Owner history\n"+(docs.docs.map(d=>{
+        const h=d.data();
+        return h.at.toDate().toLocaleString()+" · "+h.reason+"\n"+Object.entries(h.changes).map(([k,v])=>k+": "+(v.from??"—")+" → "+v.to).join("\n");
+      }).join("\n\n")||"No changes recorded"));
+    }
     function renderAdminDashboard() {
+      const area=$("cancel-list");
+      area.textContent=cancelledBills.length?"":"No cancellations";
+      for(const inv of cancelledBills){
+        const row=document.createElement("div");
+        row.className="border-t py-3";
+        row.textContent="#"+inv.invoiceNo+" · "+inv.customerName+" · "+inv.cancelReason;
+        const btn=document.createElement("button");
+        btn.textContent="View history";btn.className="ml-3 font-bold text-blue-900";
+        btn.onclick=()=>billHistory(inv).catch(()=>showToast("History unavailable","error"));
+        row.append(btn);area.append(row);
+      }
       const dateFiltered = getFilteredInvoicesByDate();
       renderIncentives(dateFiltered);
 
@@ -2368,7 +2499,7 @@
         return `
           <tr class="${hasDue ? 'bg-rose-50/40' : ''} hover:bg-slate-50 transition">
             <td class="py-3 px-4 font-bold text-slate-900">
-              <div>${tech}</div>
+              <div>${escaped(labelFor(tech))}</div>
               ${techPhones[tech] ? `<div class="text-[10px] text-slate-400 font-medium">📱 ${techPhones[tech]}</div>` : ''}
             </td>
             <td class="py-3 px-2 text-center font-bold">${techBills.length}</td>
@@ -2419,7 +2550,7 @@
           (inv.invoiceNo || "").toLowerCase().includes(query) ||
           (inv.customerName || "").toLowerCase().includes(query) ||
           (inv.mobile || "").includes(query) ||
-          (inv.attendedBy || "").toLowerCase().includes(query) ||
+          (labelFor(inv.attendedBy) || "").toLowerCase().includes(query) ||
           (inv.product || "").toLowerCase().includes(query)
         );
       });
@@ -2447,7 +2578,7 @@
             <div class="font-bold text-slate-900">${escaped(inv.customerName)} <span class="text-xs font-normal text-slate-500">(${escaped(inv.mobile)})</span></div>
             <div class="text-[11px] font-semibold text-slate-600">${escaped(inv.product)} • <span class="text-blue-800">${escaped(inv.paymentMode)}</span></div>
           </td>
-          <td class="py-3 px-3 font-bold text-slate-800">${inv.attendedBy}</td>
+          <td class="py-3 px-3 font-bold text-slate-800">${escaped(labelFor(inv.attendedBy))}</td>
           <td class="py-3 px-3 text-right font-extrabold text-[#0F1E4A]">₹${formatINR(inv.grandTotal)}${incentivePaise(inv).earned ? `<div class="text-xs font-semibold text-teal-700">Incentive ₹${formatINR(incentivePaise(inv).earned / 100)}</div>` : ""}</td>
           <td class="py-3 px-3 text-center">
             <button
@@ -2503,10 +2634,12 @@
               <button
                 type="button"
                 data-delete-id="${inv.invoiceNo}"
-                title="Delete this invoice"
+                title="Cancel with reason"
                 class="admin-delete-inv-btn px-2 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-bold transition"
               >
-                🗑️
+                Cancel</button>
+              <button class="font-bold text-blue-900" data-edit="${inv.invoiceNo}">Edit</button>
+              <button class="font-bold text-blue-900" data-history="${inv.invoiceNo}">History
               </button>
             </div>
           </td>
@@ -2520,51 +2653,37 @@
         });
       });
 
-      document.querySelectorAll(".admin-delete-inv-btn").forEach(btn => {
-        btn.addEventListener("click", async () => {
-          const invNo = btn.dataset.deleteId;
-          allInvoices = allInvoices.filter(i => i.invoiceNo !== invNo);
-
-          if (db && firebaseUser) {
-            try {
-              const ref = doc(db, "sseInvoices", `INV_${invNo}`);
-              await deleteDoc(ref);
-            } catch (e) {
-              console.error("Cloud delete error:", e);
+      for(const btn of tbody.querySelectorAll("[data-delete-id],[data-edit],[data-history],[data-toggle-id]")){
+        btn.onclick=async()=>{
+          const {deleteId,edit,history,toggleId}=btn.dataset;
+          const inv=allInvoices.find(i=>i.invoiceNo===(deleteId||edit||history||toggleId));
+          if(!inv)return;
+          try{
+            if(history)return await billHistory(inv);
+            if(toggleId){
+              if(advanceAmount(inv))return showToast("Reopen handover first","error");
+              const paid=inv.paymentStatus==="Paid";
+              await revise(inv,paid?{paymentStatus:"Pending",officeReceived:false,officeReceivedAt:""}:{paymentStatus:"Paid"},paid?"Marked due":"Marked paid");
+            }else{
+              const patch={};
+              if(edit){
+                for(const field of ["customerName","address","mobile","remarks"]){
+                  const v=prompt("Edit "+field,inv[field]||"");
+                  if(v===null)return;
+                  if(v.trim()!==inv[field])patch[field]=v.trim();
+                }
+                if(!Object.keys(patch).length)return;
+                if(patch.customerName==="" || !/^[0-9]{10}$/.test(patch.mobile??inv.mobile))return showToast("Check customer and phone","error");
+              }
+              const reason=prompt((edit?"Edit":"Cancel")+" #"+inv.invoiceNo+" · Reason required")?.trim();
+              if(!reason)return;
+              if(deleteId && !confirm("Cancel invoice and exclude it from reports? Review related Accounts entries separately."))return;
+              await revise(inv,edit?patch:{cancelled:true,cancelReason:reason},reason);
             }
-          }
-          updateInvoiceNumberFields();
-          renderAdminDashboard();
-          showToast(`Deleted Invoice #${invNo}`, "info");
-        });
-      });
-
-      document.querySelectorAll(".toggle-status-btn").forEach(btn => {
-        btn.addEventListener("click", async () => {
-          const inv = allInvoices.find(i => i.invoiceNo === btn.dataset.toggleId);
-          if (!inv) return;
-          if (advanceAmount(inv)) return showToast("Reopen the handover before changing customer payment", "error");
-          const nextStatus = inv.paymentStatus === "Paid" ? "Pending" : "Paid";
-          inv.paymentStatus = nextStatus;
-          if (nextStatus === "Pending") inv.officeReceived = false;
-
-          renderAdminDashboard();
-
-          if (db && firebaseUser) {
-            try {
-              const ref = doc(db, "sseInvoices", `INV_${inv.invoiceNo}`);
-              await updateDoc(ref, {
-                paymentStatus: nextStatus,
-                officeReceived: nextStatus === "Pending" ? false : (inv.officeReceived || false)
-              });
-            } catch (err) {
-              console.error(err);
-            }
-          }
-          showToast(`Invoice #${inv.invoiceNo} marked as Customer ${nextStatus}`, "success");
-        });
-      });
-
+            showToast("Invoice updated","success");
+          }catch{showToast("Update failed. Refresh and check permissions.","error");}
+        };
+      }
       document.querySelectorAll(".toggle-office-btn").forEach(btn => {
         btn.addEventListener("click", async () => {
           const inv = allInvoices.find(i => i.invoiceNo === btn.dataset.officeId);
@@ -2585,7 +2704,7 @@
         i => i.attendedBy === techName && i.paymentStatus === "Paid" && !i.officeReceived
       );
       if (!dueInvoices.length) {
-        showToast(`No pending handover balance for ${techName}`, "info");
+        showToast(`No pending handover balance for ${labelFor(techName)}`, "info");
         return;
       }
 
@@ -2596,7 +2715,7 @@
 
       const message = [
         `*SRI SAKTHI ELECTRONICS - OFFICE ACCOUNTS REMINDER*`,
-        `வணக்கம் *${techName}*,`,
+        `வணக்கம் *${labelFor(techName)}*,`,
         ``,
         `கீழ்க்கண்ட கஸ்டமர்களிடம் வசூலிக்கப்பட்ட சர்வீஸ் தொகை இன்னும் ஆபீஸ் கணக்கில் ஒப்படைக்கப்படவில்லை (Pending Handover):`,
         `--------------------------------`,
@@ -2614,7 +2733,7 @@
         window.open(`https://wa.me/91${savedPhone}?text=${encoded}`, "_blank");
       } else {
         window.open(`https://wa.me/?text=${encoded}`, "_blank");
-        showToast(`Tip: Save ${techName}'s mobile in "Tech Settings" for direct 1-tap chat`, "info");
+        showToast(`Tip: Save ${labelFor(techName)}'s mobile in "Tech Settings" for direct 1-tap chat`, "info");
       }
     }
 
@@ -2643,7 +2762,7 @@
           inv.mobile,
           `"${(inv.address || "").replace(/"/g, '""')}"`,
           `"${(inv.product || "").replace(/"/g, '""')}"`,
-          `"${(inv.attendedBy || "").replace(/"/g, '""')}"`,
+          `"${(labelFor(inv.attendedBy) || "").replace(/"/g, '""')}"`,
           inv.paymentMode,
           inv.paymentStatus,
           `"${officeStatus}"`,
@@ -2669,7 +2788,7 @@
       showToast("Accounts exported to CSV/Excel!", "success");
     });
 
-    for(const name of TECHNICIANS) $("activity-filter").add(new Option(name,name));
+    
     $("activity-filter").onchange=renderActivity;
     function renderActivity(){
       if(currentUserRole!=="ADMIN") return;
@@ -2690,21 +2809,27 @@
         const row=document.createElement("div");
         row.className="py-3 text-sm";
         const time=new Date(e.at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"});
-        row.textContent=time+" · "+e.name+" · "+e.label;
+        row.textContent=time+" · "+labelFor(e.name)+" · "+e.label;
         target.append(row);
       }
     }
 
+    let adding=false;
+    $("new-tech").onclick=()=>{adding=!adding;renderPinSettings();};
     function renderPinSettings(){
+      $("new-tech").textContent=adding?"Cancel new technician":"+ Add technician";
       if(currentUserRole!=="ADMIN") return;
       const area=$("pin-settings-list");
       area.replaceChildren();
-      for (const name of TECHNICIANS){
+      for (let name of (adding?["",...TECHNICIANS]:TECHNICIANS)){
         const profile=profiles[name];
         const card=document.createElement("form");
         card.className="rounded-xl border p-4 bg-slate-50 space-y-3";
         card.innerHTML=`<div class="flex justify-between font-bold"><strong></strong><span class="text-xs"></span></div>
           <div class="grid sm:grid-cols-2 gap-3">
+            <label>Display name<input name="alias" required maxlength="48" class="block w-full rounded-lg border p-2"></label>
+            <label>Employee ID<input name="eid" required pattern="[A-Za-z0-9_]{1,20}" class="block w-full rounded-lg border p-2"></label>
+            <label>Joining date<input type="date" name="joined" class="block w-full rounded-lg border p-2"></label>
             <label class="text-xs">WhatsApp number (optional)
               <input type="tel" name="phone" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" class="block w-full rounded-lg border p-2 text-base">
             </label>
@@ -2719,7 +2844,13 @@
           </div>`;
         const {phone,pin}=card.elements;
         const [save,toggle,clear]=card.querySelectorAll("button");
-        card.querySelector("strong").textContent=name;
+        card.querySelector("strong").textContent=labelFor(name)||"New technician";
+        const {alias,eid,joined}=card.elements;
+        alias.value=labelFor(name);
+        eid.value=profile?.eid || "";
+        eid.readOnly=!!profile?.eid;
+        eid.required=!name;
+        joined.value=profile?.joined || (name?"":getTodayISO());
         const status=card.querySelector("span");
         status.textContent=!profile?"Not set up":profile.enabled?"Active":"Locked";
         status.className=profile?.enabled?"text-emerald-700":"text-amber-800";
@@ -2730,25 +2861,38 @@
         toggle.textContent=profile?.enabled?"Lock":"Unlock";
         async function record(mode){
           if(currentUserRole!=="ADMIN" || card.inert)return;
+          const label=alias.value.trim(), code=eid.value.trim().toUpperCase();
+          const id=name||"T-"+crypto.randomUUID();
+          if(mode==="save" && (!label || TECHNICIANS.some(k=>k!==name && (labelFor(k).toLowerCase()===label.toLowerCase() || (code && profiles[k]?.eid===code)))))
+            return showToast("Enter a unique name and employee ID","error");
           const change=mode==="save" && !!pin.value;
           const action=mode==="clear"?"Attempts cleared":mode==="toggle"?
-            (profile.enabled?"Locked":"Unlocked"):change?(profile?"PIN reset":"PIN created"):"Phone updated";
+            (profile.enabled?"Locked":"Unlocked"):change?(profile?"PIN reset":"PIN created"):"Profile updated";
           if((mode!=="save" || change) && !confirm(action+" · "+name+" — confirm?"))return;
           card.inert=true;
           try{
-            const batch=writeBatch(db);
-            if(change || mode==="toggle") batch.set(doc(db,"sseRevocations",name),{at:serverTimestamp()});
-            if(change) batch.set(doc(db,"sseSecrets",name),{proof:await proofFor(name,pin.value)});
-            if(mode==="toggle" || change || mode==="clear") batch.delete(doc(db,"sseAttempts",name));
-            if(mode==="toggle")batch.update(staffRef(name),{enabled:!profile.enabled,changed:serverTimestamp()});
+            const proof=change?await proofFor(id,pin.value):null;
+            await runTransaction(db,async batch=>{
+            const current=(await batch.get(staffRef(id))).data();
+            if(!!current!==!!profile || current?.enabled!==profile?.enabled)throw Error("Refresh settings");
+            if(mode==="save" && code){
+              const ref=doc(db,"sseEmployeeIds",code), assigned=(await batch.get(ref)).data();
+              if(assigned && assigned.id!==id)throw Error("ID already assigned");
+              batch.set(ref,{id});
+            }
+            if(mode!=="clear")batch.set(doc(db,"sseDirectory",id),{label:mode==="save"?label:labelFor(id),enabled:mode==="toggle"?!profile.enabled:(profile?.enabled??true)});
+            if(change || mode==="toggle") batch.set(doc(db,"sseRevocations",id),{at:serverTimestamp()});
+            if(change) batch.set(doc(db,"sseSecrets",id),{proof});
+            if(mode==="toggle" || change || mode==="clear") batch.delete(doc(db,"sseAttempts",id));
+            if(mode==="toggle")batch.update(staffRef(id),{enabled:!profile.enabled,changed:serverTimestamp()});
             else if(mode==="save"){
-              const patch={phone:phone.value};
+              const patch={phone:phone.value,label,eid:code,joined:joined.value};
               if(!profile)patch.enabled=true;
               if(change)patch.changed=serverTimestamp();
-              batch.set(staffRef(name),patch,{merge:true});
+              batch.set(staffRef(id),patch,{merge:true});
             }
-            batch.set(doc(collection(db,"sseEvents")),{name,action,at:serverTimestamp()});
-            await batch.commit();
+            batch.set(doc(collection(db,"sseEvents")),{name:id,action,at:serverTimestamp()});
+            }); if(!name){adding=false;renderPinSettings();}
             pin.value="";
             showToast(action+" · "+name,"success");
           }catch{showToast("Change failed. Check owner access and network.","error");}

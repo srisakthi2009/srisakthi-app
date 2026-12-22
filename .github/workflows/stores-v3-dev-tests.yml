@@ -73,7 +73,7 @@ jobs:
           CI: 'true'
         run: npx --no-install firebase emulators:exec --config firebase.stage4-reversal-test.json --project demo-stores-v3 --only firestore "node --test --test-concurrency=1 tests/purchase-reversal-rules.test.mjs tests/combined-live-scenario.test.mjs"
       - name: Validate read-only backup envelope
-        run: node --test tests/backup-model.test.mjs tests/recovery-check.test.mjs
+        run: node --test tests/backup-model.test.mjs tests/recovery-check.test.mjs tests/release-candidate.test.mjs
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -96,4 +96,6 @@ jobs:
       - name: Install Chromium
         run: npx --no-install playwright install --with-deps chromium
       - name: Mocked browser integration smoke test (no Firebase network)
-        run: node test-hub-browser.cjs
+        run: |
+          node test-hub-browser.cjs
+          node test-hub-browser.cjs --candidate-mock

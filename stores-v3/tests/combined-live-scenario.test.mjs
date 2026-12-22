@@ -1,3 +1,4 @@
+import {verifyRecoveryAudit} from '../src/services/recovery-check.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -100,6 +101,7 @@ test('Stage 6 synthetic backup restore: empty emulator only, atomic round trip a
    paths=['parts/'+partId,'stockBalances/'+partId,'suppliers/'+supplierDocumentId(result.supplier),'technicians/'+technicianDocumentId(result.tech),'receipts/'+receiptId,'receipts/'+receiptId+'/lines/'+partId,'receipts/'+receiptId+'/lines/'+partId+'/posting/result','receipts/'+receiptId+'/lines/'+partId+'/reversal/result','issueSlips/'+issueId,...[1,2,4,5,6,7,8].map(n=>'stockMovements/'+op(n))];
    const records=await readRecords(db);reconcile(records);
    backup=JSON.parse(JSON.stringify(await createBackupEnvelope(PROJECT,records)));
+   const audit=await verifyRecoveryAudit(backup);assert.equal(audit.documentCount,16);assert.equal(audit.stockUnits,'0');
    assert.equal((await verifyBackupEnvelope(backup)).documentCount,16);
    // Reset only the disposable locally running demo database.
    await env.clearFirestore();
@@ -117,6 +119,7 @@ test('Stage 6 synthetic backup restore: empty emulator only, atomic round trip a
      await restore(target,backup);
      const first=await readRecords(target);reconcile(first);
      assert.equal(await recordsDigest(first),await recordsDigest(records));
+     assert.equal((await verifyRecoveryAudit(await createBackupEnvelope(PROJECT,first))).stockUnits,'0');
      assert.equal((await createBackupEnvelope(PROJECT,first,backup.generatedAt)).sha256,backup.sha256);
      assert.equal((await getDocs(collection(target,'organizations',ORG,'members'))).size,0,'Membership must not be restored');
      await assert.rejects(restore(target,backup),/Target is not empty/);

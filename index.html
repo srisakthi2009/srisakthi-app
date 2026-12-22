@@ -14,28 +14,71 @@
       color: #0f172a;
     }
 
-    /* Clean A4 Print Layout for Invoice */
+    /* Invoice entry, preview and A4 output */
+    #view-create-invoice > div {
+      border-color: #cfdae6;
+      box-shadow: 0 12px 36px #10295010;
+    }
+    #view-create-invoice > div > div:first-child {
+      background: linear-gradient(110deg, #102451, #125775);
+      border-bottom: 3px solid #e6a817;
+    }
+    #invoice-entry-form :is(input, select, textarea):not([type=checkbox], [type=radio]) {
+      min-height: 44px;
+      border-color: #b8c8d9;
+    }
+    #invoice-entry-form :is(input, select, textarea):focus-visible {
+      outline: 3px solid #0284c755;
+      outline-offset: 1px;
+    }
+    #view-invoice-preview button { min-height: 44px; }
+    #printable-invoice-area { overflow-wrap: anywhere; }
+    #printable-invoice-area table { font-variant-numeric: tabular-nums; }
+    #printable-invoice-area tbody tr:nth-child(even):not([class*="bg-"]) { background: #f1f6fa; }
+    #printable-invoice-area :is(tr, .grid, p) { break-inside: avoid; }
+
+    @media screen and (max-width: 639px) {
+      #invoice-entry-form { padding: 16px; }
+      #invoice-entry-form :is(input, select, textarea) { font-size: 16px; min-width: 0; }
+      #view-create-invoice > div > div:first-child { flex-wrap: wrap; gap: 8px; padding: 16px; }
+      #view-invoice-preview .no-print button { flex: 1 1 120px; justify-content: center; }
+      #printable-invoice-area:not(.pdf-sheet) { padding: 12px; }
+      #printable-invoice-area:not(.pdf-sheet) :is(th, td) { padding-inline: 5px; }
+      #printable-invoice-area:not(.pdf-sheet) th:first-child { width: 36px; }
+      #printable-invoice-area:not(.pdf-sheet) th:last-child { width: 30%; }
+    }
+    /* Keep the export origin identical in the live DOM and html2canvas's cloned viewport. */
+    .html2pdf__overlay { width: 1024px !important; left: 0 !important; }
+    .html2pdf__container { left: 0 !important; right: auto !important; margin: 0 !important; }
+    #printable-invoice-area.pdf-sheet {
+      width: 100%; padding: 0; border: 0; box-shadow: none; border-radius: 0;
+    }
+    #printable-invoice-area.pdf-sheet > .flex:first-child { flex-direction: row; }
+    #printable-invoice-area.pdf-sheet > .grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    /* Measure and capture the same desktop typography on narrow screens. */
+    .pdf-sheet [class~="sm:text-3xl"] { font-size: 30px !important; line-height: 36px !important; }
+    .pdf-sheet [class~="sm:text-lg"] { font-size: 18px !important; line-height: 28px !important; }
+    .pdf-sheet [class~="sm:text-base"] { font-size: 16px !important; line-height: 24px !important; }
+    .pdf-sheet [class~="sm:text-sm"] { font-size: 14px !important; line-height: 20px !important; }
+    .pdf-sheet [class~="sm:text-xs"] { font-size: 12px !important; line-height: 16px !important; }
+    .pdf-sheet [class~="sm:hidden"] { display: none !important; }
+    .pdf-sheet [class~="sm:block"] { display: block !important; }
+    #printable-invoice-area.pdf-sheet th:first-child { padding-inline: 6px; }
     @media print {
-      body * {
-        visibility: hidden !important;
+      @page { size: A4 portrait; margin: 10mm; }
+      body:has(#view-invoice-preview:not(.hidden)) :is(#app-shell, main, #view-invoice-preview),
+      body:has(#view-invoice-preview:not(.hidden)) {
+        display: block !important; min-height: 0; max-width: none; padding: 0; margin: 0;
       }
-      #printable-invoice-area, #printable-invoice-area * {
-        visibility: visible !important;
-      }
+      body:has(#view-invoice-preview:not(.hidden)) > :not(#app-shell),
+      #app-shell:has(#view-invoice-preview:not(.hidden)) > :not(main),
+      #view-invoice-preview > :not(#printable-invoice-area) { display: none !important; }
       #printable-invoice-area {
-        position: fixed !important;
-        left: 0 !important;
-        top: 0 !important;
-        width: 100% !important;
-        margin: 0 !important;
-        padding: 16px !important;
-        box-shadow: none !important;
-        border: none !important;
-        background: #ffffff !important;
+        margin: 0 !important; padding: 0; border: none; box-shadow: none; border-radius: 0;
+        print-color-adjust: exact; -webkit-print-color-adjust: exact;
       }
-      .no-print {
-        display: none !important;
-      }
+      #printable-invoice-area > .flex:first-child { flex-direction: row; }
+      #printable-invoice-area > .grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
     }
 
     .invoice-navy {
@@ -69,12 +112,10 @@
       <!-- Brand Header -->
       <div class="bg-[#0F1E4A] p-6 text-white text-center relative">
         <div class="w-20 h-20 bg-white rounded-2xl p-2.5 mx-auto mb-3 shadow-md flex items-center justify-center">
-          <svg viewBox="0 0 100 100" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
-            <path d="M26 12 H76 V25 H39 V43 H62 V56 H26 Z" fill="#C8232C"/>
-            <path d="M62 56 H76 V88 H28 V75 H62 Z" fill="#C8232C"/>
-            <path d="M13 28 H26 V73 H59 V86 H13 Z" fill="#E6A817"/>
-            <path d="M41 26 H87 V71 H74 V39 H41 Z" fill="#E6A817"/>
-          </svg>
+          <svg viewBox="0 0 1600 1600" class="w-full h-full" xmlns="http://www.w3.org/2000/svg" aria-label="Sri Sakthi Electronics">
+                <path fill="#e60019" d="M258 8H1251V191H441V708H1341V1591H348V1408H1158V891H258Z"/>
+                <path fill="#ffce00" d="M8 348H191V1158H708V258H1591V1251H1408V441H891V1341H8Z"/>
+              </svg>
         </div>
         <h1 class="text-xl font-extrabold tracking-wide">SRI SAKTHI ELECTRONICS</h1>
         <p class="text-xs text-amber-300 italic mt-0.5">Haier Exclusive Service Partner • Thanjavur</p>
@@ -82,14 +123,18 @@
       </div>
 
       <!-- Login Form -->
+      <div class="px-6 pt-6 sm:px-8">
+        <button id="owner-google" type="button" class="w-full rounded-xl bg-[#0F1E4A] text-white font-bold py-3 disabled:opacity-50">Owner · Sign in with Google</button>
+        <p class="text-center text-xs text-slate-500 mt-3">Technicians can use their PIN below</p>
+      </div>
       <form id="login-form" class="p-6 sm:p-8 space-y-5">
         <div>
           <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-            Select Role / Technician Name
+            Technician Name
           </label>
           <select id="login-user-select" required class="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-800 focus:border-[#0F1E4A] focus:bg-white focus:outline-none">
-            <option value="">-- Choose Your Name / Admin --</option>
-            <option value="ADMIN" class="font-bold text-blue-900">🏢 ADMIN (Office System Accounts)</option>
+            <option value="">-- Choose Your Name --</option>
+
             <optgroup label="Service Technicians (9)">
               <option value="A Vinoth">👨‍🔧 A Vinoth</option>
               <option value="Shanmugam Deepak">👨‍🔧 Shanmugam Deepak</option>
@@ -118,7 +163,7 @@
             class="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-center text-xl font-bold tracking-[0.5em] text-slate-900 focus:border-[#0F1E4A] focus:bg-white focus:outline-none"
           />
           <p class="text-[11px] text-slate-400 mt-1.5 text-center">
-            Default PIN: <span class="font-semibold text-slate-600">1111</span> (Technicians) • <span class="font-semibold text-slate-600">0000</span> (Admin)
+            Contact the owner if you need a technician PIN.
           </p>
         </div>
 
@@ -139,12 +184,10 @@
       <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0">
           <div class="w-10 h-10 bg-white rounded-xl p-1.5 shrink-0 flex items-center justify-center">
-            <svg viewBox="0 0 100 100" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
-              <path d="M26 12 H76 V25 H39 V43 H62 V56 H26 Z" fill="#C8232C"/>
-              <path d="M62 56 H76 V88 H28 V75 H62 Z" fill="#C8232C"/>
-              <path d="M13 28 H26 V73 H59 V86 H13 Z" fill="#E6A817"/>
-              <path d="M41 26 H87 V71 H74 V39 H41 Z" fill="#E6A817"/>
-            </svg>
+            <svg viewBox="0 0 1600 1600" class="w-full h-full" xmlns="http://www.w3.org/2000/svg" aria-label="Sri Sakthi Electronics">
+                <path fill="#e60019" d="M258 8H1251V191H441V708H1341V1591H348V1408H1158V891H258Z"/>
+                <path fill="#ffce00" d="M8 348H191V1158H708V258H1591V1251H1408V441H891V1341H8Z"/>
+              </svg>
           </div>
           <div class="min-w-0">
             <h1 class="text-sm sm:text-base font-extrabold tracking-wide truncate">SRI SAKTHI ELECTRONICS</h1>
@@ -157,7 +200,7 @@
 
         <div class="flex items-center gap-2 shrink-0">
           <!-- Navigation Tabs -->
-          <div id="nav-tabs" class="flex bg-slate-900/50 p-1 rounded-xl border border-white/10">
+          <div id="nav-tabs" class="flex flex-wrap bg-slate-900/50 p-1 rounded-xl border border-white/10">
             <button type="button" data-tab="create-invoice" class="nav-tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition">
               + New Invoice
             </button>
@@ -165,8 +208,9 @@
               My Bills
             </button>
             <button type="button" data-tab="admin-dashboard" id="tab-admin-btn" class="hidden nav-tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition">
-              Accounts & Handover
+              Handover
             </button>
+            <button type="button" data-tab="finance" id="tab-finance" class="hidden nav-tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold">Accounts</button>
             <button type="button" data-tab="pin-settings" id="tab-pins-btn" class="hidden nav-tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition">
               Tech Settings
             </button>
@@ -248,7 +292,16 @@
                 </div>
 
                 <div>
-                  <label class="block text-xs font-bold text-slate-700 mb-1">Product <span class="text-rose-500">*</span></label>
+                  <label for="field-brand" class="block text-xs font-bold text-slate-700 mb-1">Brand <span class="text-rose-500">*</span></label>
+                  <select id="field-brand" required class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-800 focus:border-[#0F1E4A] focus:outline-none">
+                    <option value="">-- Select Brand --</option>
+                    <option value="Haier">Haier</option>
+                    <option value="Others">Others</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label for="field-product" class="block text-xs font-bold text-slate-700 mb-1">Product <span class="text-rose-500">*</span></label>
                   <select id="field-product" required class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-800 focus:border-[#0F1E4A] focus:outline-none">
                     <option value="">-- Select Product --</option>
                     <option value="Commercial AC">Commercial AC</option>
@@ -261,9 +314,9 @@
                     <option value="Small Appliances">Small Appliances</option>
                     <option value="Washing Machine">Washing Machine</option>
                     <option value="Water Heater">Water Heater</option>
+                    <option value="Other's">Other's</option>
                     <option value="TV">TV</option>
                     <option value="Chimney">Chimney</option>
-                    <option value="Other's">Other's</option>
                   </select>
                 </div>
 
@@ -389,6 +442,9 @@
               ></textarea>
             </div>
 
+            <label id="office-auto-label" class="block p-3 text-sm font-bold text-teal-900 bg-teal-50 rounded-xl">
+              <input type="checkbox" id="office-auto"> Customer agreed • Automatically send PDF from office WhatsApp on save
+            </label>
             <!-- Submit Button -->
             <button
               type="submit"
@@ -460,46 +516,18 @@
           </div>
         </div>
 
-        <!-- Instant 1-Time Mobile Activation Box (Shows only if token is missing on mobile) -->
-        <div id="mobile-quick-activate-box" class="hidden bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 shadow-md no-print space-y-2.5">
-          <div class="flex items-center justify-between">
-            <h4 class="text-xs sm:text-sm font-extrabold text-amber-950">🔑 1-Time Mobile Office API Activation</h4>
-            <span class="text-[10px] font-bold bg-amber-200 text-amber-900 px-2 py-0.5 rounded-full">One-Time Only</span>
-          </div>
-          <p class="text-xs text-amber-900">
-            Admin வாட்ஸ்அப்பில் அனுப்பிய <strong>Access Token (EAAB...)</strong> அல்லது <strong>Setup Link</strong>-ஐ கீழே Paste செய்து <strong>Activate</strong> அழுத்துங்கள்:
-          </p>
-          <div class="flex gap-2">
-            <input
-              type="text"
-              id="quick-mobile-token-input"
-              placeholder="Paste EAAB... Token or Setup Link here"
-              class="flex-1 rounded-xl border border-amber-400 bg-white px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none"
-            />
-            <button
-              type="button"
-              id="quick-mobile-activate-btn"
-              class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shrink-0"
-            >
-              Activate & Send
-            </button>
-          </div>
-        </div>
-
         <!-- A4 Formatted Invoice Sheet -->
         <div id="printable-invoice-area" class="bg-white rounded-2xl shadow-lg border border-slate-200 p-5 sm:p-10 text-slate-900">
           <div class="flex flex-col sm:flex-row items-center justify-between gap-4 pb-4">
             <div class="w-24 h-24 shrink-0 flex items-center justify-center bg-white">
-              <svg viewBox="0 0 100 100" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
-                <path d="M26 12 H76 V25 H39 V43 H62 V56 H26 Z" fill="#C8232C"/>
-                <path d="M62 56 H76 V88 H28 V75 H62 Z" fill="#C8232C"/>
-                <path d="M13 28 H26 V73 H59 V86 H13 Z" fill="#E6A817"/>
-                <path d="M41 26 H87 V71 H74 V39 H41 Z" fill="#E6A817"/>
+              <svg viewBox="0 0 1600 1600" width="96" height="96" xmlns="http://www.w3.org/2000/svg" aria-label="Sri Sakthi Electronics">
+                <path fill="#e60019" d="M258 8H1251V191H441V708H1341V1591H348V1408H1158V891H258Z"/>
+                <path fill="#ffce00" d="M8 348H191V1158H708V258H1591V1251H1408V441H891V1341H8Z"/>
               </svg>
             </div>
             <div class="text-center flex-1">
               <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0F1E4A]">SRI SAKTHI ELECTRONICS</h1>
-              <p class="text-sm sm:text-base italic font-semibold text-[#0F1E4A] mt-0.5">Haier Exclusive Service Partner</p>
+              <p id="prev-haier-partner" class="text-sm sm:text-base italic font-semibold text-[#0F1E4A] mt-0.5">Haier Exclusive Service Partner</p>
               <p class="text-[11px] sm:text-xs text-slate-800 mt-1.5 font-medium leading-relaxed">
                 571, Kurinji Street, New Housing Unit, Thanjavur - 613005<br class="sm:hidden" />
                 <span class="whitespace-nowrap">Mobile: 9381235459 / 7358809065</span>
@@ -659,6 +687,60 @@
       </section>
 
       <!-- ==================== VIEW D: ADMIN DAILY ACCOUNTS & OFFICE HANDOVER DASHBOARD ==================== -->
+      <section id="view-finance" class="hidden max-w-5xl mx-auto space-y-4">
+        <style>
+          #view-finance article{background:white;border:1px solid #dae3ec;border-radius:16px;padding:18px}
+          #view-finance h3{font-weight:800;color:#102451;margin-bottom:10px}
+          #view-finance label{display:block;font-size:13px;font-weight:600;min-width:0}
+          #view-finance :is(input,select){display:block;width:100%;background:white;border:1px solid #b6c7d6;border-radius:9px;padding:10px;margin-top:5px;font-size:16px}
+          #view-finance button{background:#135c62;color:white;border-radius:9px;padding:10px 15px;font-weight:600;font-size:14px}
+          #view-finance button:disabled{opacity:.5}
+          #view-finance p{font-size:13px;color:#46576c;margin:7px 0}
+          #view-finance td,#view-finance th{padding:10px;border-bottom:1px solid #dfebee;white-space:nowrap;text-align:left;font-size:13px}
+          #view-finance td:last-child{white-space:normal;min-width:130px;overflow-wrap:anywhere}
+        </style>
+        <div class="rounded-2xl bg-[#102451] text-white p-5 flex items-center justify-between gap-2">
+          <div><div class="text-xs text-amber-300 font-bold tracking-widest">OWNER · ACCOUNTS</div><h2 class="text-xl font-bold">Money in &amp; out</h2></div>
+          <button id="fin-lock" hidden>Lock</button>
+        </div>
+        <article id="fin-gate">
+          <h3 id="fin-title">Owner passphrase</h3>
+          <p>Manual entries are encrypted in this browser only. Keep your passphrase safe. There is no password recovery or cloud sync.</p>
+          <form id="fin-open" class="space-y-3">
+            <label>Owner passphrase (12+ characters)<input type="password" required minlength="12" id="fin-password"></label>
+            <label id="fin-repeat-label">Confirm passphrase<input type="password" id="fin-repeat"></label>
+            <button>Open accounts</button>
+          </form>
+        </article>
+        <div id="fin-body" hidden class="space-y-4">
+          <article>
+            <div class="flex flex-wrap items-end gap-3">
+              <label>From<input type="date" id="fin-from"></label>
+              <label>Through<input type="date" id="fin-to"></label>
+              <button id="fin-all">All dates</button><button id="fin-export">Export CSV</button>
+            </div>
+            <div id="fin-summary" class="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-4"></div>
+            <p>Balances include earlier entries through the end date. Record GPay receipts once. Use Transfer to move a GPay balance into Bank.</p>
+            <p id="fin-check" role="status"></p>
+          </article>
+          <article>
+            <h3>Record a transaction</h3>
+            <p>Choose Invoice receipt to confirm the actual account and date for a settled bill. Only recorded receipts count toward balances.</p>
+            <form id="fin-add" class="grid sm:grid-cols-3 gap-3 items-end">
+              <label>Entry<select id="fin-type"><option>Invoice receipt</option><option>Expense</option><option>Other income</option><option>Transfer</option><option>Opening balance</option></select></label>
+              <label>Date<input required type="date" id="fin-date"></label>
+              <label>Account / From<select id="fin-account"><option>Cash</option><option>GPay</option><option>Bank</option></select></label>
+              <label id="fin-inv-wrap" class="sm:col-span-2">Settled invoice<select id="fin-inv"></select></label>
+              <label id="fin-target-wrap">Transfer to<select id="fin-target"><option>Bank</option><option>Cash</option><option>GPay</option></select></label>
+              <label>Amount (₹)<input type="number" step=".01" min=".01" max="999999999" required id="fin-amount"></label>
+              <label class="sm:col-span-2">Category / details<input maxlength="160" list="fin-choices" id="fin-note" placeholder="e.g. Petrol · Vinoth"><datalist id="fin-choices"><option>Petrol</option><option>Office rent</option><option>Electricity</option><option>Travel</option><option>Courier</option><option>Tools</option><option>Freelancer payment</option></datalist></label>
+              <button>Save entry</button>
+            </form>
+          </article>
+          <article><h3>Freelancers · by invoice date</h3><p>Collection advances and earned incentives are shown separately. No automatic deductions or salary calculations.</p><div id="fin-tech" class="grid sm:grid-cols-2 gap-3"></div></article>
+          <article><h3>Account ledger</h3><p>Scroll across for details. Void preserves the original entry in the history.</p><div class="overflow-x-auto"><table class="w-full"><thead><tr><th>Date</th><th>Entry</th><th>Account</th><th>Amount ₹</th><th>Action</th><th>Details</th></tr></thead><tbody id="fin-rows"></tbody></table></div></article>
+        </div>
+      </section>
       <section id="view-admin-dashboard" class="hidden space-y-6">
         <div class="bg-white p-4 sm:p-5 rounded-3xl shadow-sm border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
@@ -723,7 +805,7 @@
               <span id="kpi-office-settled-count" class="text-[11px] font-extrabold bg-emerald-600 text-white px-2 py-0.5 rounded-full">0 Settled</span>
             </div>
             <div id="kpi-office-settled-amount" class="mt-2 text-2xl font-extrabold text-emerald-900">₹0</div>
-            <p class="text-[11px] text-emerald-700 mt-1 font-medium">Verified & handed over to office</p>
+            <p id="advance-total" class="text-sm font-bold text-amber-900"></p>
           </div>
 
           <div class="bg-rose-50/80 p-4 rounded-2xl shadow-sm border border-rose-200">
@@ -754,6 +836,12 @@
           </div>
         </div>
 
+        <details class="rounded-2xl border border-teal-200 bg-teal-50 p-4">
+          <summary class="cursor-pointer font-bold text-teal-900">Technician incentives · 10% <span class="float-right" id="incentive-total"></span></summary>
+          <p class="my-3 text-xs text-slate-700">Paid invoices only · 10% of AMC and accessories by invoice date. Advances and office dues are unchanged.</p>
+          <div id="incentive-list" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 text-sm"></div>
+        </details>
+
         <!-- Technician Handover & Settlement Table -->
         <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
           <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
@@ -775,6 +863,7 @@
                   <th class="py-3 px-3 text-right font-bold">Accessories (₹)</th>
                   <th class="py-3 px-3 text-right font-bold text-blue-800">Collected (₹)</th>
                   <th class="py-3 px-3 text-right font-bold text-emerald-700">Received at Office (₹)</th>
+                  <th class="py-3 px-3 text-right font-bold text-amber-800">Advance (₹)</th>
                   <th class="py-3 px-3 text-right font-bold text-rose-700">Balance Due from Tech (₹)</th>
                   <th class="py-3 px-4 text-center font-bold">Intimate Tech</th>
                 </tr>
@@ -801,6 +890,7 @@
               <select id="admin-status-filter" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 focus:border-[#0F1E4A] focus:outline-none">
                 <option value="ALL">All Bills</option>
                 <option value="DUE_FROM_TECH">⚠️ Due from Tech (Unsettled)</option>
+                <option value="ADVANCE">Technician Advance</option>
                 <option value="OFFICE_RECEIVED">✅ Received at Office</option>
                 <option value="CUST_PENDING">⏳ Customer Unpaid</option>
               </select>
@@ -877,13 +967,7 @@
                 * Phone ID & Template are pre-filled. Just paste your <strong>Access Token</strong> & click Save!
               </p>
               <div class="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  id="copy-tech-setup-link-btn"
-                  class="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition shrink-0"
-                >
-                  📲 Copy 1-Click Tech Setup Link
-                </button>
+
                 <button
                   type="button"
                   id="save-wa-api-btn"
@@ -896,53 +980,21 @@
           </div>
         </div>
 
-        <!-- Cloud Database Auto-Sync Config Card -->
-        <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
-          <div class="bg-gradient-to-r from-emerald-700 to-teal-700 px-6 py-4 text-white flex items-center justify-between">
-            <div>
-              <h2 class="text-lg font-extrabold">☁️ Live Cloud Sync (Firebase Auto-Connect)</h2>
-              <p class="text-xs text-emerald-100">Connect all 9 technicians' mobiles to your Office Admin PC in real-time</p>
-            </div>
-            <span id="cloud-status-badge" class="px-3 py-1 rounded-full text-xs font-extrabold bg-white/20 text-white">
-              Local Mode
-            </span>
-          </div>
-          <div class="p-5 sm:p-6 space-y-4">
-            <p class="text-xs text-slate-600 leading-relaxed">
-              Paste your free <strong>Google Firebase Config</strong> below once to sync invoices across all devices automatically.
-            </p>
-            <textarea
-              id="firebase-config-input"
-              rows="4"
-              placeholder='Paste Firebase config JSON here, e.g. {"apiKey": "...", "authDomain": "...", "projectId": "..."}'
-              class="w-full rounded-xl border border-slate-300 p-3 text-xs font-mono bg-slate-50 focus:border-[#0F1E4A] focus:bg-white focus:outline-none"
-            ></textarea>
-            <div class="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                id="save-firebase-config-btn"
-                class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
-              >
-                Save & Connect Cloud Sync
-              </button>
-              <button
-                type="button"
-                id="clear-firebase-config-btn"
-                class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition"
-              >
-                Reset to Local Mode
-              </button>
-            </div>
-          </div>
-        </div>
+
 
         <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
           <div class="bg-[#0F1E4A] px-6 py-4 text-white">
             <h2 class="text-lg font-extrabold">Technician WhatsApp Numbers & Login PINs</h2>
-            <p class="text-xs text-blue-200">Save technician mobile numbers for 1-tap WhatsApp balance reminders & manage 4-digit PINs</p>
+            <p class="text-xs text-blue-200">Set a unique four-digit PIN. Reset or lock ends existing access.</p>
           </div>
           <div class="p-5 sm:p-6 space-y-3" id="pin-settings-list"></div>
         </div>
+        <section class="bg-white rounded-2xl p-5">
+          <h3 class="font-bold text-lg">Recent activity</h3>
+          <select id="activity-filter" class="my-3 border rounded-lg p-2"><option value="">All technicians</option></select>
+          <p class="text-xs text-slate-500">Latest 100 logins and owner changes, plus invoices. Times are in India.</p>
+          <div id="activity-list" class="divide-y max-h-96 overflow-auto"></div>
+        </section>
       </section>
 
     </main>
@@ -951,8 +1003,8 @@
   <!-- ==================== FIREBASE & APP LOGIC ==================== -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, setPersistence, browserSessionPersistence, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, writeBatch, query, where, orderBy, limit, runTransaction, increment, serverTimestamp, doc, getDocFromServer, setDoc, updateDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     const TECHNICIANS = [
       "A Vinoth",
@@ -966,26 +1018,15 @@
       "GS"
     ];
 
-    const DEFAULT_PINS = {
-      "ADMIN": "0000",
-      "A Vinoth": "1111",
-      "Shanmugam Deepak": "1111",
-      "Prabaharan Dhanapal": "1111",
-      "Arun Muruganandham": "1111",
-      "Balamurugan Pachaivelan": "1111",
-      "Mariyaprakasam Ebienesr": "1111",
-      "NANDHA KUMAR": "1111",
-      "Balakrishna": "1111",
-      "GS": "1111"
-    };
+
 
     let db = null;
     let auth = null;
     let firebaseUser = null;
-    const appId = typeof __app_id !== 'undefined' ? __app_id : 'sri-sakthi-electronics-crm';
+
 
     let currentUserRole = null;
-    let userPins = { ...DEFAULT_PINS };
+
     let techPhones = {};
     let waApiConfig = {
       phoneNumberId: "1527054080490942",
@@ -1008,7 +1049,7 @@
       };
       const el = document.createElement("div");
       el.className = `pointer-events-auto px-4 py-3 rounded-2xl shadow-lg border text-xs sm:text-sm font-bold flex items-center justify-between gap-2 transition-all transform translate-y-0 ${colors[type] || colors.info}`;
-      el.innerHTML = `<span>${message}</span>`;
+      el.textContent = message;
       container.appendChild(el);
       setTimeout(() => {
         el.style.opacity = "0";
@@ -1055,16 +1096,12 @@
       return Array.from(map.values()).sort((a, b) => parseInt(b.invoiceNo || "0", 10) - parseInt(a.invoiceNo || "0", 10));
     }
 
-    function computeNextInvoiceNo() {
-      if (!allInvoices.length) return "0001";
-      let maxNum = 0;
-      allInvoices.forEach(inv => {
-        const parsed = parseInt(inv.invoiceNo, 10);
-        if (!isNaN(parsed) && parsed > maxNum) {
-          maxNum = parsed;
-        }
-      });
-      return String(maxNum + 1).padStart(4, "0");
+    let sequence = 0;
+    function computeNextInvoiceNo() { return String(sequence+1).padStart(4,"0"); }
+    function escaped(value) {
+      const span = document.createElement("span");
+      span.textContent = value;
+      return span.innerHTML;
     }
 
     function updateInvoiceNumberFields() {
@@ -1075,56 +1112,7 @@
     }
 
     async function initFirebase() {
-      // Load local backup immediately so totals & bill numbers are never blank/0
       try {
-        const savedInv = localStorage.getItem("srisakthi_invoices_v1");
-        if (savedInv) {
-          allInvoices = mergeInvoicesList(JSON.parse(savedInv), []);
-          updateInvoiceNumberFields();
-        }
-      } catch (e) {
-        console.error("Local invoices load error:", e);
-      }
-
-      try {
-        // Check if opened via 1-Click Tech Setup Link (?setup=... or #setup=...)
-        const urlParams = new URLSearchParams(window.location.search);
-        const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
-        const setupParam = urlParams.get("setup") || hashParams.get("setup");
-        if (setupParam) {
-          try {
-            const decodedSetup = JSON.parse(decodeURIComponent(atob(setupParam)));
-            if (decodedSetup.waApi) {
-              localStorage.setItem("srisakthi_wa_api_v1", JSON.stringify(decodedSetup.waApi));
-            }
-            if (decodedSetup.fbConfig) {
-              localStorage.setItem("srisakthi_firebase_config_v1", JSON.stringify(decodedSetup.fbConfig));
-            }
-            if (decodedSetup.pins) {
-              localStorage.setItem("srisakthi_pins_v1", JSON.stringify(decodedSetup.pins));
-            }
-            if (decodedSetup.phones) {
-              localStorage.setItem("srisakthi_phones_v1", JSON.stringify(decodedSetup.phones));
-            }
-            window.history.replaceState({}, document.title, window.location.pathname);
-            setTimeout(() => showToast("✅ Office API & Settings Auto-Configured on this Mobile!", "success"), 600);
-          } catch (e) {
-            console.error("Setup link parse error:", e);
-          }
-        }
-
-        // Load saved WhatsApp API config immediately so it's available right away
-        const savedWaApi = localStorage.getItem("srisakthi_wa_api_v1");
-        if (savedWaApi) {
-          const parsedWa = JSON.parse(savedWaApi);
-          waApiConfig = {
-            phoneNumberId: parsedWa.phoneNumberId || "1527054080490942",
-            templateName: parsedWa.templateName || "service_invoice_bill",
-            accessToken: parsedWa.accessToken || ""
-          };
-        }
-        updateWaApiBadge();
-
         // Default built-in Firebase Config for Sri Sakthi CRM so all 9 technicians auto-connect
         const defaultSriSakthiFirebase = {
           apiKey: "AIzaSyAgjdSJn1SEZ71zWGARE8wCSkgQRoebnnk",
@@ -1136,158 +1124,93 @@
           measurementId: "G-8E8MHRH039"
         };
 
-        const storedCustomConfig = localStorage.getItem("srisakthi_firebase_config_v1");
-        const firebaseConfig = typeof __firebase_config !== 'undefined'
-          ? JSON.parse(__firebase_config)
-          : (storedCustomConfig ? JSON.parse(storedCustomConfig) : defaultSriSakthiFirebase);
-
-        if (!firebaseConfig) {
-          if ($("cloud-status-badge")) $("cloud-status-badge").textContent = "Local Device Mode";
-          const savedPins = localStorage.getItem("srisakthi_pins_v1");
-          const savedPhones = localStorage.getItem("srisakthi_phones_v1");
-          if (savedPins) userPins = { ...DEFAULT_PINS, ...JSON.parse(savedPins) };
-          if (savedPhones) techPhones = JSON.parse(savedPhones);
-          updateInvoiceNumberFields();
-          setLoading(false);
-          $("login-screen").classList.remove("hidden");
-          return;
-        }
-
-        const app = initializeApp(firebaseConfig);
+        const app = initializeApp(defaultSriSakthiFirebase);
         auth = getAuth(app);
+        await setPersistence(auth, browserSessionPersistence);
         db = getFirestore(app);
-
-        if ($("cloud-status-badge")) {
-          $("cloud-status-badge").textContent = "🟢 Live Cloud Connected";
-          $("cloud-status-badge").className = "px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-400 text-slate-950";
-        }
-
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-          const cred = await signInWithCustomToken(auth, __initial_auth_token);
-          firebaseUser = cred.user;
-        } else {
-          const cred = await signInAnonymously(auth);
-          firebaseUser = cred.user;
-        }
-
-        subscribeToCloudData();
-
-        onAuthStateChanged(auth, (user) => {
-          if (user) {
-            firebaseUser = user;
-          }
+        await auth.authStateReady();
+        if (auth.currentUser) await signOut(auth);
+        setLoading(false);
+        $("login-screen").classList.remove("hidden");
+        onAuthStateChanged(auth,user => {
+          if (currentUserRole && (!user || user.uid !== firebaseUser?.uid ||
+              (currentUserRole === "ADMIN" && !isOwner(user)))) closeOwnerSession();
         });
-      } catch (err) {
-        console.error("Firebase init error:", err);
-        if ($("cloud-status-badge")) {
-          $("cloud-status-badge").textContent = "🔴 Cloud Failed (" + (err.code || "error") + ")";
-          $("cloud-status-badge").className = "px-3 py-1 rounded-full text-xs font-extrabold bg-rose-500 text-white";
-        }
+      } catch {
         db = null;
         setLoading(false);
         $("login-screen").classList.remove("hidden");
-        showToast("Cloud connection issue. Running with Local Backup.", "info");
+        showToast("Firebase unavailable. Reconnect and refresh.","error");
       }
     }
-
+    let profiles = {}, sessions = [], events = [];
+    const listeners = [];
+    const staffRef = name => doc(db,"sseStaff",name);
+    const counterRef = () => doc(db,"sseCounters","bills");
+    async function proofFor(name,pin) {
+      // Never publish verifiers, PINs or submitted proofs to other clients.
+      const data = new TextEncoder().encode(JSON.stringify([name,pin]));
+      const digest = await crypto.subtle.digest("SHA-256",data);
+      return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+    }
     function subscribeToCloudData() {
-      if (!firebaseUser || !db) return;
-
-      const pinsDocRef = doc(db, "artifacts", appId, "public", "data", "settings", "userPins");
-
-      getDoc(pinsDocRef).then((docSnap) => {
-        if (docSnap.exists()) {
-          const data = docSnap.data();
-          userPins = { ...DEFAULT_PINS, ...(data.pins || data) };
-          techPhones = data.phones || {};
-          if (data.waApi && data.waApi.accessToken) {
-            waApiConfig = {
-              phoneNumberId: data.waApi.phoneNumberId || "1527054080490942",
-              templateName: data.waApi.templateName || "service_invoice_bill",
-              accessToken: data.waApi.accessToken
-            };
-            localStorage.setItem("srisakthi_wa_api_v1", JSON.stringify(waApiConfig));
-            updateWaApiBadge();
-          }
-        }
-      }).catch(err => console.error("Initial settings fetch error:", err));
-
-      const invoicesRef = collection(db, "artifacts", appId, "public", "data", "invoices");
-      onSnapshot(
-        invoicesRef,
-        async (snapshot) => {
-          const cloudList = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-          const localList = JSON.parse(localStorage.getItem("srisakthi_invoices_v1") || "[]");
-          allInvoices = mergeInvoicesList(localList, cloudList);
-
-          // Recovery sync: upload invoices that exist only on this device to the cloud
-          try {
-            const cloudNos = new Set(cloudList.map(c => String(c.invoiceNo)));
-            const missing = localList.filter(l => l && l.invoiceNo && !cloudNos.has(String(l.invoiceNo)));
-            if (missing.length && !window.__syncingLocal) {
-              window.__syncingLocal = true;
-              let ok = 0;
-              for (const inv of missing) {
-                try {
-                  const { id, ...clean } = inv;
-                  await setDoc(doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${inv.invoiceNo}`), clean);
-                  ok++;
-                } catch (e) {
-                  console.error("Upload local invoice failed:", e);
-                  showToast(`Cloud upload failed: ${e.code || e.message}. Check Firestore Rules.`, "error");
-                  break;
-                }
-              }
-              window.__syncingLocal = false;
-              if (ok) showToast(`☁️ ${ok} old bills uploaded to cloud from this device`, "success");
-            }
-          } catch (e) { window.__syncingLocal = false; }
-          localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
-
-          updateInvoiceNumberFields();
-          if (currentUserRole) {
-            refreshActiveViews();
-          }
-          setLoading(false);
-          if (!currentUserRole) {
-            $("login-screen").classList.remove("hidden");
-          }
-        },
-        (error) => {
-          console.error("Invoices listener error:", error);
-          showToast(`Cloud READ blocked: ${error.code || error.message}. Fix Firestore Rules.`, "error");
-          const localList = JSON.parse(localStorage.getItem("srisakthi_invoices_v1") || "[]");
-          allInvoices = mergeInvoicesList(allInvoices, localList);
-          updateInvoiceNumberFields();
-          if (currentUserRole) refreshActiveViews();
-          setLoading(false);
-          $("login-screen").classList.remove("hidden");
-        }
-      );
-
-      onSnapshot(
-        pinsDocRef,
-        (docSnap) => {
-          if (docSnap.exists()) {
-            const data = docSnap.data();
-            userPins = { ...DEFAULT_PINS, ...(data.pins || data) };
-            techPhones = data.phones || {};
-            if (data.waApi) {
-              waApiConfig = {
-                phoneNumberId: data.waApi.phoneNumberId || "1527054080490942",
-                templateName: data.waApi.templateName || "service_invoice_bill",
-                accessToken: data.waApi.accessToken || ""
-              };
-              localStorage.setItem("srisakthi_wa_api_v1", JSON.stringify(waApiConfig));
-              updateWaApiBadge();
-            }
-          }
-          if (currentUserRole === "ADMIN") {
-            renderPinSettings();
-          }
-        },
-        (err) => console.error("Settings listener error:", err)
-      );
+      const admin = currentUserRole === "ADMIN";
+      const bills = collection(db,"sseInvoices");
+      function watch(ref,callback) {
+        listeners.push(onSnapshot(ref,callback,()=>{
+          if (!currentUserRole) return;
+          if (!admin) closeOwnerSession();
+          else showToast("Cloud access denied. Check Firestore Rules.","error");
+        }));
+      }
+      watch(counterRef(),s=>{sequence=s.data()?.n || 0;updateInvoiceNumberFields();});
+      watch(admin ? bills : query(bills,where("attendedBy","==",currentUserRole)),s=>{
+        allInvoices=mergeInvoicesList([],s.docs.map(d=>d.data()));
+        refreshActiveViews();
+        if(admin) renderActivity();
+      });
+      if (!admin) {
+        const ref=doc(db,"sseSessions",firebaseUser.uid);
+        let opened, revoked;
+        const checkAccess=()=>{
+          if (currentUserRole && opened && revoked && opened.toMillis() <= revoked.toMillis()) closeOwnerSession();
+        };
+        watch(ref,s=>{
+          if (!s.data()?.open && currentUserRole) return closeOwnerSession();
+          opened=s.data()?.at;
+          checkAccess();
+        });
+        const signal=doc(db,"sseRevocations",currentUserRole);
+        watch(signal,s=>{
+          if(!s.exists() || !currentUserRole)return;
+          revoked=s.data().at;
+          checkAccess();
+        });
+        // Force periodic server validation even if no invoices have changed.
+        const timer=setInterval(async()=>{
+          try { if (!(await getDocFromServer(ref)).data()?.open) closeOwnerSession(); }
+          catch { closeOwnerSession(); }
+        },60000);
+        listeners.push(()=>clearInterval(timer));
+        setTimeout(closeOwnerSession,12*60*60*1000);
+        return;
+      }
+      watch(collection(db,"sseStaff"),s=>{
+        profiles={};techPhones={};
+        for(const d of s.docs){profiles[d.id]=d.data();techPhones[d.id]=d.data().phone || "";}
+        if (!$("view-pin-settings").classList.contains("hidden")) renderPinSettings();
+        refreshActiveViews();
+      });
+      watch(query(collection(db,"sseSessions"),orderBy("at","desc"),limit(100)),s=>{
+        sessions=s.docs.map(d=>d.data());renderActivity();
+      });
+      watch(query(collection(db,"sseEvents"),orderBy("at","desc"),limit(100)),s=>{
+        events=s.docs.map(d=>d.data());renderActivity();
+      });
+      watch(doc(db,"ssePrivate","office"),s=>{
+        if (s.exists()) waApiConfig=s.data();
+        updateWaApiBadge();
+      });
     }
 
     function updateWaApiBadge() {
@@ -1306,33 +1229,328 @@
       e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
     });
 
-    $("login-form").addEventListener("submit", (e) => {
+    const OWNER_EMAIL = "srisakthi.tnj@gmail.com";
+    let ownerUid = null;
+    let ownerBusy = false;
+    function isOwner(user) {
+      return !!user && !user.isAnonymous && user.emailVerified === true &&
+        user.email?.toLowerCase() === OWNER_EMAIL &&
+        user.providerData.some(p => p.providerId === "google.com" && p.email?.toLowerCase() === OWNER_EMAIL);
+    }
+    function closeOwnerSession() {
+      ownerUid = null;
+      currentUserRole = null;
+      finance.lock();
+      $("app-shell").classList.add("hidden");
+      location.reload();
+    }
+    $("owner-google").addEventListener("click", async () => {
+      if (ownerBusy || currentUserRole) return;
+      if (!auth || !db) return showToast("Connect to Firebase to use owner login.", "error");
+      ownerBusy = true;
+      $("owner-google").disabled = true;
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({prompt: "select_account"});
+      let signedIn = false;
+      try {
+        const {user} = await signInWithPopup(auth, provider);
+        signedIn = true;
+        const token = await user.getIdTokenResult();
+        if (auth.currentUser?.uid !== user.uid || !isOwner(user) ||
+            token.signInProvider !== "google.com" || token.claims.email_verified !== true ||
+            token.claims.email?.toLowerCase() !== OWNER_EMAIL) {
+          throw new Error("Owner account required");
+        }
+        ownerUid = user.uid;
+        firebaseUser = user;
+        currentUserRole = "ADMIN";
+        $("login-form").reset();
+        enterAppForRole("ADMIN");
+        subscribeToCloudData();
+      } catch (err) {
+        if (signedIn) {
+          ownerUid = currentUserRole = null;
+          try {
+            await signOut(auth);
+            firebaseUser = null;
+          } catch { location.reload(); return; }
+        }
+        showToast(signedIn ? "Access denied. Use the verified owner Google account." :
+          "Google sign-in failed: " + (err.code || "try again"), "error");
+      } finally {
+        ownerBusy = false;
+        $("owner-google").disabled = false;
+      }
+    });
+
+    $("login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const selectedRole = $("login-user-select").value;
       const enteredPin = $("login-pin-input").value.trim();
 
-      if (!selectedRole) {
-        showToast("Please select your name or Admin role", "error");
+      if (ownerBusy || currentUserRole || !TECHNICIANS.includes(selectedRole)) {
+        showToast("Choose a technician name.", "error");
         return;
       }
 
-      const expectedPin = userPins[selectedRole] || DEFAULT_PINS[selectedRole];
-      if (enteredPin !== expectedPin) {
-        showToast("Incorrect 4-digit PIN. Please try again.", "error");
-        $("login-pin-input").value = "";
-        return;
-      }
-
-      currentUserRole = selectedRole;
-      $("login-pin-input").value = "";
-      enterAppForRole(selectedRole);
+      if (!db || !/^\d{4}$/.test(enteredPin)) return showToast("Connect and enter four digits.","error");
+      ownerBusy=true;
+      $("login-pin-input").value="";
+      setLoading(true,"Checking PIN…");
+      try {
+        if (auth.currentUser) await signOut(auth);
+        const {user}=await signInAnonymously(auth);
+        const attempt=doc(db,"sseAttempts",selectedRole);
+        const data={uid:user.uid,at:serverTimestamp(),proof:await proofFor(selectedRole,enteredPin)};
+        try { await setDoc(attempt,{...data,count:increment(1)},{merge:true}); }
+        catch (err) {
+          if(err.code!=="permission-denied") throw err;
+          await setDoc(attempt,{...data,count:1});
+        }
+        const batch=writeBatch(db);
+        batch.set(doc(db,"sseSessions",user.uid),{name:selectedRole,open:true,at:serverTimestamp()});
+        batch.delete(attempt);
+        await batch.commit();
+        firebaseUser=user;
+        currentUserRole=selectedRole;
+        enterAppForRole(selectedRole);
+        subscribeToCloudData();
+      } catch(err) {
+        await signOut(auth).catch(()=>{});
+        showToast(err.code==="permission-denied" ?
+          "Check PIN or contact owner. Wait 2 seconds between attempts, 15 minutes after five failures." :
+          "Unable to sign in. Check connection.","error");
+      } finally {ownerBusy=false;setLoading(false);}
     });
 
+    // Owner cash book. The invoice store is read-only from this module.
+    const finance = (() => {
+      const field = name => $("fin-" + name);
+      const storageKey = "sse_owner_book_v2";
+      const bytes = n => crypto.getRandomValues(new Uint8Array(n));
+      const encode = value => new TextEncoder().encode(value);
+      const money = n => "₹" + formatINR(n / 100);
+      const paise = n => Math.round(n * 100);
+      let key, salt, snapshot, entries = [], generation = 0, busy = false;
+      const allowed = () => currentUserRole === "ADMIN" && !$("view-finance").classList.contains("hidden");
+      function lock() {
+        generation++;
+        key = salt = snapshot = null;
+        entries = [];
+        field("open").reset();
+        field("add").reset();
+        for (const name of ["rows","summary","tech","inv","check"]) field(name).replaceChildren();
+        field("body").hidden = field("lock").hidden = true;
+        field("gate").hidden = false;
+      }
+      function enter() {
+        lock();
+        const exists = !!localStorage.getItem(storageKey);
+        field("title").textContent = exists ? "Unlock your accounts" : "Create your owner passphrase";
+        field("repeat-label").style.display = exists ? "none" : "block";
+        field("repeat").required = !exists;
+        field("date").value = field("to").value = getTodayISO();
+        field("from").value = getTodayISO().slice(0,7) + "-01";
+      }
+      async function save(next) {
+        const session = generation;
+        const iv = bytes(12);
+        const cipher = await crypto.subtle.encrypt({name:"AES-GCM",iv},key,encode(JSON.stringify(next)));
+        const value = JSON.stringify({salt:[...salt],iv:[...iv],data:[...new Uint8Array(cipher)]});
+        if (!allowed() || session !== generation) return;
+        if (localStorage.getItem(storageKey) !== snapshot) {
+          enter();
+          throw Error("Ledger changed in another tab");
+        }
+        localStorage.setItem(storageKey,value);
+        snapshot = value;
+        entries = next;
+      }
+      field("open").onsubmit = async event => {
+        event.preventDefault();
+        if (!allowed() || busy) return;
+        const session = generation;
+        const pass = field("password").value;
+        const raw = localStorage.getItem(storageKey);
+        if (!raw && (pass.trim().length < 12 || pass !== field("repeat").value))
+          return showToast("Enter matching passphrases of at least 12 characters","error");
+        if (!crypto.subtle) return showToast("Open with HTTPS or localhost","error");
+        busy = true;
+        try {
+          const stored = raw && JSON.parse(raw);
+          const s = stored ? new Uint8Array(stored.salt) : bytes(16);
+          const material = await crypto.subtle.importKey("raw",encode(pass),"PBKDF2",false,["deriveKey"]);
+          const derived = await crypto.subtle.deriveKey({name:"PBKDF2",salt:s,iterations:600000,hash:"SHA-256"},material,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+          const data = stored ? JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:new Uint8Array(stored.iv)},derived,new Uint8Array(stored.data)))) : [];
+          if (session !== generation || !allowed()) return;
+          key = derived; salt = s; snapshot = raw; entries = data;
+          if (!raw) await save([]);
+          if (session !== generation) return;
+          field("open").reset();
+          field("gate").hidden = true;
+          field("body").hidden = field("lock").hidden = false;
+          render();
+        } catch {
+          enter();
+          showToast("Unable to unlock. Check passphrase and browser storage.","error");
+        } finally { busy = false; }
+      };
+      field("lock").onclick = enter;
+      window.addEventListener("pagehide",lock);
+      window.addEventListener("pageshow",() => { if (allowed()) enter(); });
+      window.addEventListener("storage",e => { if (allowed() && (!e.key || e.key===storageKey)) enter(); });
+      const inRange = d => (!field("from").value || d >= field("from").value) && (!field("to").value || d <= field("to").value);
+      const findBill = id => allInvoices.find(b => String(b.invoiceNo) === id);
+      function updateForm() {
+        const type = field("type").value;
+        const invoice = type === "Invoice receipt";
+        field("inv-wrap").style.display = invoice ? "block" : "none";
+        field("target-wrap").style.display = type === "Transfer" ? "block" : "none";
+        field("inv").required = invoice;
+        field("amount").readOnly = invoice;
+        field("note").required = ["Expense","Other income"].includes(type);
+        if (invoice) {
+          const bill = findBill(field("inv").value);
+          field("amount").value = bill ? receivedAmount(bill) : "";
+        }
+      }
+      field("type").onchange = () => { field("amount").value = ""; updateForm(); };
+      field("inv").onchange = updateForm;
+      async function commit(next) {
+        if (!allowed() || !key || busy) return;
+        busy = true;
+        try {
+          await save(next);
+          if (!key) return;
+          field("amount").value = field("note").value = "";
+          render();
+          field("check").prepend("Saved on this device. ");
+        } catch { showToast("Could not save. Check storage and reopen accounts.","error"); }
+        finally { busy = false; }
+      }
+      field("add").onsubmit = event => {
+        event.preventDefault();
+        const value = name => field(name).value;
+        const type = value("type"), account = value("account"), date = value("date");
+        const amount = paise(Number(value("amount")));
+        const target = type === "Transfer" ? value("target") : "";
+        const invoice = type === "Invoice receipt" ? value("inv") : "";
+        const note = value("note").trim();
+        if (!Number.isSafeInteger(amount) || amount <= 0 || target === account || date > getTodayISO())
+          return showToast("Check date, amount and transfer accounts","error");
+        if (field("note").required && !note) return showToast("Enter details","error");
+        const active = entries.filter(e => !e.voided);
+        if (type === "Opening balance" && active.some(e => e.type===type && e.account===account))
+          return showToast("This account already has an opening balance","error");
+        if (type === "Invoice receipt") {
+          const bill = findBill(invoice);
+          if (!bill || bill.isoDate > date || amount !== paise(receivedAmount(bill)) || active.some(e => e.invoice === invoice))
+            return showToast("Check invoice, receipt date and amount","error");
+        }
+        commit([...entries,{type,date,account,target,invoice,note,amount}]);
+      };
+      const details = e => [e.invoice && "#" + e.invoice,e.note].filter(Boolean).join(" · ");
+      function render() {
+        if (!allowed() || !key) return;
+        field("from").max = field("to").value;
+        field("to").min = field("from").value;
+        const balances = {Cash:0,GPay:0,Bank:0};
+        let income = 0, expense = 0, conflicts = 0;
+        const posted = new Set();
+        const rows = field("rows");
+        rows.replaceChildren();
+        for (const e of [...entries].reverse().sort((a,b)=>b.date.localeCompare(a.date))) {
+          let mismatch = false;
+          if (!e.voided && e.invoice) {
+            posted.add(e.invoice);
+            const bill = findBill(e.invoice);
+            mismatch = !bill || paise(receivedAmount(bill)) !== e.amount;
+            if (mismatch) conflicts++;
+          }
+          const selected = inRange(e.date);
+          if (!e.voided && (!field("to").value || e.date <= field("to").value)) {
+            balances[e.account] += e.target || e.type==="Expense" ? -e.amount : e.amount;
+            if (e.target) balances[e.target] += e.amount;
+            if (selected && e.type==="Expense") expense += e.amount;
+            if (selected && ["Invoice receipt","Other income"].includes(e.type)) income += e.amount;
+          }
+          if (!selected) continue;
+          const row = rows.insertRow();
+          for (const v of [e.date,e.type,e.account+(e.target?" → "+e.target:""),money(e.amount)]) row.insertCell().textContent=v;
+          const cell = row.insertCell();
+          if (e.voided) { cell.textContent="Voided"; row.style.opacity=".55"; }
+          else {
+            const button = document.createElement("button");
+            button.textContent = mismatch ? "Review / Void" : "Void";
+            button.onclick = () => {
+              if (confirm("Void this entry for "+money(e.amount)+"?")) commit(entries.map(x=>x===e?{...x,voided:new Date().toISOString()}:x));
+            };
+            cell.append(button);
+          }
+          row.insertCell().textContent = details(e);
+        }
+        const select = field("inv"), previous = select.value;
+        select.replaceChildren(new Option("Select invoice",""));
+        const tech = new Map();
+        for (const b of allInvoices) {
+          if (receivedAmount(b)>0 && !posted.has(String(b.invoiceNo)))
+            select.add(new Option("#"+b.invoiceNo+" · "+b.paymentMode+" · "+money(paise(receivedAmount(b))),b.invoiceNo));
+          if (!inRange(b.isoDate) || b.paymentStatus!=="Paid") continue;
+          const name = b.attendedBy || "Unassigned";
+          const totals = tech.get(name) || {advance:0,earned:0,due:0};
+          totals.advance += paise(advanceAmount(b));
+          totals.earned += incentivePaise(b).earned;
+          if (!b.officeReceived) totals.due += paise(b.grandTotal);
+          tech.set(name,totals);
+        }
+        select.value = previous;
+        updateForm();
+        field("check").textContent = (select.length-1)+" settled receipts awaiting entry across all dates. "+(conflicts? conflicts+" changed or missing invoices. Review saved amounts before relying on balances.":"");
+        const summary = field("summary");
+        summary.replaceChildren();
+        for (const [label,n] of Object.entries({Income:income,Expenses:expense,"Net flow":income-expense,...balances})) {
+          const card = document.createElement("div");
+          card.className = "rounded-xl p-3 bg-slate-50 text-sm text-slate-600 break-words";
+          card.textContent = label;
+          const strong = document.createElement("strong");
+          strong.className = "block text-lg "+(label==="Expenses"||n<0?"text-rose-700":"text-teal-800");
+          strong.textContent = money(n); card.append(strong); summary.append(card);
+        }
+        field("tech").textContent = tech.size ? "" : "No paid invoices in this period.";
+        for (const [name,t] of tech) {
+          const card = document.createElement("div");
+          card.className = "rounded-xl bg-slate-50 p-3 font-bold";
+          card.textContent = name;
+          const p = document.createElement("p");
+          p.textContent = "Advance "+money(t.advance)+" · Incentive "+money(t.earned)+" · Due "+money(t.due);
+          card.append(p); field("tech").append(card);
+        }
+      }
+      field("from").onchange = field("to").onchange = render;
+      field("all").onclick = () => { field("from").value = field("to").value = ""; render(); };
+      field("export").onclick = () => {
+        if (!allowed() || !key) return;
+        const data = [["Date","Type","Account","To","Amount INR","Details","Voided at"],
+          ...entries.filter(e=>inRange(e.date)).map(e=>[e.date,e.type,e.account,e.target,e.amount/100,details(e),e.voided||""])];
+        const csv = data.map(row=>row.map(v=>'"'+String(v).replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(",")).join("\r\n");
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
+        link.download = "Owner-ledger-"+getTodayISO()+".csv";
+        link.click(); setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+      };
+      return {enter,lock,render};
+    })();
+    $("field-cust-mobile").addEventListener("input",()=>{$("office-auto").checked=false});
     function enterAppForRole(role) {
+      $("office-auto").checked=false;
+      $("office-auto-label").hidden=role==="ADMIN";
+      $("office-auto-label").style.display=role==="ADMIN"?"none":"block";
+      $("whatsapp-official-api-btn").style.display = "";
       $("login-screen").classList.add("hidden");
       $("app-shell").classList.remove("hidden");
 
       const isAdmin = role === "ADMIN";
+      $("tab-finance").classList.toggle("hidden",!isAdmin);
       $("nav-user-badge").textContent = isAdmin ? "ADMIN (Office)" : role;
       $("field-attended-by").value = isAdmin ? "Office Admin" : role;
       updateInvoiceNumberFields();
@@ -1352,18 +1570,31 @@
       showToast(`Welcome, ${isAdmin ? "Admin" : role}!`, "success");
     }
 
-    $("logout-btn").addEventListener("click", () => {
-      currentUserRole = null;
+    $("logout-btn").addEventListener("click", async () => {
+      const wasTech=currentUserRole && currentUserRole!=="ADMIN";
+      currentUserRole=ownerUid=null;
+      finance.lock();
       $("app-shell").classList.add("hidden");
-      $("login-screen").classList.remove("hidden");
+      listeners.splice(0).forEach(stop=>stop());
+      try {
+        if (wasTech) await Promise.race([
+          updateDoc(doc(db,"sseSessions",firebaseUser.uid),{open:false,ended:serverTimestamp()}),
+          new Promise(resolve=>setTimeout(resolve,3000))
+        ]).catch(()=>{});
+        await signOut(auth);
+      } finally {closeOwnerSession();}
     });
 
     function switchTab(tabId) {
+      if (["pin-settings","admin-dashboard"].includes(tabId) && currentUserRole!=="ADMIN") return;
+      if (tabId === "finance" && currentUserRole !== "ADMIN") return;
+      finance.lock();
       const views = [
         "view-create-invoice",
         "view-invoice-preview",
         "view-my-invoices",
         "view-admin-dashboard",
+        "view-finance",
         "view-pin-settings"
       ];
       views.forEach(v => $(v).classList.add("hidden"));
@@ -1384,6 +1615,9 @@
       } else if (tabId === "my-invoices") {
         renderTechnicianBills();
         $("view-my-invoices").classList.remove("hidden");
+      } else if (tabId === "finance") {
+        $("view-finance").classList.remove("hidden");
+        finance.enter();
       } else if (tabId === "admin-dashboard") {
         renderAdminDashboard();
         $("view-admin-dashboard").classList.remove("hidden");
@@ -1398,6 +1632,7 @@
     });
 
     function refreshActiveViews() {
+      finance.render();
       if (!$("view-my-invoices").classList.contains("hidden")) renderTechnicianBills();
       if (!$("view-admin-dashboard").classList.contains("hidden")) renderAdminDashboard();
     }
@@ -1436,13 +1671,16 @@
       }
     });
 
+    let savingBill=false;
     $("invoice-entry-form").addEventListener("submit", async (e) => {
       e.preventDefault();
 
+      if (savingBill || !currentUserRole) return;
       const customerName = $("field-cust-name").value.trim();
       const mobile = $("field-cust-mobile").value.trim();
       const address = $("field-cust-address").value.trim();
       const product = $("field-product").value;
+      const brand = $("field-brand").value;
       const attendedBy = $("field-attended-by").value;
       const paymentMode = document.querySelector('input[name="paymentMode"]:checked').value;
       const paymentStatus = document.querySelector('input[name="paymentStatus"]:checked').value;
@@ -1464,7 +1702,7 @@
 
       const grandTotal = charges.serviceCharges + charges.spareCost + charges.amc + charges.accessories + charges.others;
 
-      const invoiceNo = computeNextInvoiceNo();
+      let invoiceNo = computeNextInvoiceNo();
       const isoDate = getTodayISO();
       const displayDate = formatDisplayDate(isoDate);
 
@@ -1476,6 +1714,7 @@
         address,
         mobile,
         product,
+        brand,
         attendedBy,
         paymentMode,
         paymentStatus,
@@ -1490,22 +1729,25 @@
       };
 
       try {
+        const autoSend=currentUserRole!=="ADMIN" && $("office-auto").checked;
+        savingBill=true;
         setLoading(true, "Saving Invoice...");
-        // Always save to local list & localStorage immediately so totals & bill no advance instantly
-        allInvoices = mergeInvoicesList(allInvoices, [invoiceData]);
-        localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
-        updateInvoiceNumberFields();
-        refreshActiveViews();
-
-        if (db && firebaseUser) {
-          const docRef = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${invoiceNo}`);
-          await setDoc(docRef, invoiceData);
-        }
+        const ref=counterRef();
+        invoiceNo=await runTransaction(db, async tx=>{
+          const current=await tx.get(ref);
+          const n=(current.data()?.n || 0)+1;
+          const number=String(n).padStart(4,"0");
+          tx.set(ref,{n});
+          tx.set(doc(db,"sseInvoices","INV_"+number),{...invoiceData,invoiceNo:number,recordedAt:serverTimestamp()});
+          return number;
+        });
+        invoiceData.invoiceNo=invoiceNo;
 
         $("field-cust-name").value = "";
         $("field-cust-mobile").value = "";
         $("field-cust-address").value = "";
         $("field-product").value = "";
+        $("field-brand").value = "";
         $("field-remarks").value = "";
         $("remarks-word-counter").textContent = "0 / 30 words";
         document.querySelectorAll(".charge-input").forEach(inp => (inp.value = ""));
@@ -1513,14 +1755,20 @@
 
         setLoading(false);
         showToast(`Invoice #${invoiceNo} generated!`, "success");
+        $("office-auto").checked=false;
         openInvoicePreview(invoiceData);
+        if(autoSend)await sendOfficePdf(invoiceData,true).catch(()=>showToast("Invoice saved. WhatsApp unconfirmed. Check with office.","error"));
       } catch (err) {
         console.error("Save invoice error:", err);
         setLoading(false);
-        showToast(`⚠️ Invoice #${invoiceNo} saved ONLY on this phone — cloud error: ${err.code || err.message}`, "error");
-        openInvoicePreview(invoiceData);
-      }
+        showToast("Bill not confirmed. Check connection and My Bills before retrying.","error");
+      } finally {savingBill=false;}
     });
+
+    // Older invoices predate brand selection and carried the Haier heading.
+    function showHaierPartner(inv) {
+      return !inv.brand || inv.brand === "Haier";
+    }
 
     function openInvoicePreview(inv) {
       currentPreviewInvoice = inv;
@@ -1529,6 +1777,7 @@
       $("prev-cust-address").textContent = inv.address;
       $("prev-cust-mobile").textContent = inv.mobile;
       $("prev-product").textContent = inv.product;
+      $("prev-haier-partner").hidden = !showHaierPartner(inv);
 
       $("prev-invoice-no").textContent = inv.invoiceNo;
       $("prev-date").textContent = inv.displayDate;
@@ -1550,7 +1799,8 @@
         $("prev-remarks-box").classList.add("hidden");
       }
 
-      ["view-create-invoice", "view-my-invoices", "view-admin-dashboard", "view-pin-settings"].forEach(v =>
+      finance.lock();
+      ["view-finance", "view-create-invoice", "view-my-invoices", "view-admin-dashboard", "view-pin-settings"].forEach(v =>
         $(v).classList.add("hidden")
       );
       $("view-invoice-preview").classList.remove("hidden");
@@ -1569,7 +1819,7 @@
       const c = inv.charges || {};
       const lines = [
         `*SRI SAKTHI ELECTRONICS*`,
-        `_Haier Exclusive Service Partner, Thanjavur_`,
+        showHaierPartner(inv) ? `_Haier Exclusive Service Partner, Thanjavur_` : `_Thanjavur_`,
         `--------------------------------`,
         `*INVOICE NO:* ${inv.invoiceNo}`,
         `*Date:* ${inv.displayDate}`,
@@ -1599,7 +1849,9 @@
     }
 
     async function generateInvoicePdfFile(inv) {
-      const element = $("printable-invoice-area");
+      await document.fonts.ready;
+      const element = $("printable-invoice-area").cloneNode(true);
+      element.classList.add("pdf-sheet");
       const safeName = inv.customerName.replace(/[^a-zA-Z0-9]/g, "_");
       const filename = `Invoice_${inv.invoiceNo}_${safeName}.pdf`;
 
@@ -1607,7 +1859,8 @@
         margin: [8, 8, 8, 8],
         filename,
         image: { type: "jpeg", quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" },
+        pagebreak: { mode: ["css"], avoid: ["tr", ".pdf-sheet > .grid"] },
+        html2canvas: { scrollX: 0, scrollY: 0, scale: 2, useCORS: true, backgroundColor: "#ffffff" },
         jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
       };
 
@@ -1690,38 +1943,35 @@
       }
     });
 
+    async function sendOfficePdf(inv,automatic){
+        const button=$("whatsapp-official-api-btn");
+        if(button.disabled || !currentUserRole || !auth.currentUser)return;
+        if(!automatic && !confirm("Customer agreed? Send Official Office Bill #"+inv.invoiceNo+" ("+inv.paymentStatus+") to "+inv.customerName+" · "+inv.mobile+" via office WhatsApp?"))return;
+        button.disabled=true;
+        setLoading(true,"Sending office PDF…");
+        try{
+          const token=await auth.currentUser.getIdToken();
+          const response=await fetch("https://sse-office-pdf.srisakthi-tnj.workers.dev/send",{
+            method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+            body:JSON.stringify({data:{invoiceNo:inv.invoiceNo,automatic,expectedMobile:inv.mobile}}),signal:AbortSignal.timeout(95000),redirect:"error"
+          });
+          const result=await response.json();
+          if(response.ok && result.result?.accepted)showToast("WhatsApp accepted invoice #"+inv.invoiceNo+". Delivery not yet confirmed.","success");
+          else showToast(({PERMISSION_DENIED:"Check your login and invoice ownership.",RESOURCE_EXHAUSTED:"Duplicate, unconfirmed or limit reached. Check with Admin.",FAILED_PRECONDITION:"Check invoice or office API setup with Admin."})[result.error?.status]||"Send not confirmed. Ask Admin before retrying.","error");
+        }catch{
+          showToast("Bill saved. Office service unavailable or send unconfirmed. Contact Admin before retrying.","error");
+        }finally{button.disabled=false;setLoading(false);}
+    }
     $("whatsapp-official-api-btn").addEventListener("click", async () => {
       if (!currentPreviewInvoice) return;
       const inv = currentPreviewInvoice;
 
-      if ((!waApiConfig.accessToken || !waApiConfig.phoneNumberId) && db) {
-        try {
-          setLoading(true, "Fetching Office WhatsApp API from Cloud...");
-          if (!firebaseUser && auth) {
-            const cred = await signInAnonymously(auth);
-            firebaseUser = cred.user;
-          }
-          const pinsDocRef = doc(db, "artifacts", appId, "public", "data", "settings", "userPins");
-          const snap = await getDoc(pinsDocRef);
-          if (snap.exists() && snap.data().waApi) {
-            waApiConfig = { ...waApiConfig, ...snap.data().waApi };
-            localStorage.setItem("srisakthi_wa_api_v1", JSON.stringify(waApiConfig));
-            updateWaApiBadge();
-          }
-          setLoading(false);
-        } catch (e) {
-          setLoading(false);
-          console.error("Cloud fetch WA API error:", e);
-        }
-      }
-
-      if (!waApiConfig.phoneNumberId || !waApiConfig.accessToken) {
-        $("mobile-quick-activate-box").classList.remove("hidden");
-        $("quick-mobile-token-input").focus();
-        showToast("கீழே உள்ள மஞ்சள் பாக்ஸில் Admin அனுப்பிய Token / Link-ஐ Paste செய்து Activate அழுத்துங்கள்!", "error");
+      if(currentUserRole!=="ADMIN"){
+        await sendOfficePdf(inv,false);
         return;
       }
-      $("mobile-quick-activate-box").classList.add("hidden");
+      if (currentUserRole !== "ADMIN" || !waApiConfig.accessToken)
+        return showToast("Owner must configure Official WhatsApp first.","error");
 
       const cleanMobile = (inv.mobile || "").replace(/\D/g, "");
       if (cleanMobile.length !== 10) {
@@ -1815,42 +2065,7 @@
       }
     });
 
-    $("quick-mobile-activate-btn")?.addEventListener("click", () => {
-      const rawVal = $("quick-mobile-token-input").value.trim();
-      if (!rawVal) {
-        showToast("Please paste the Token or Setup Link from Admin", "error");
-        return;
-      }
-      try {
-        if (rawVal.includes("setup=")) {
-          const encodedPart = rawVal.split("setup=")[1].split("&")[0];
-          const decodedSetup = JSON.parse(decodeURIComponent(atob(encodedPart)));
-          if (decodedSetup.waApi && decodedSetup.waApi.accessToken) {
-            waApiConfig = { ...waApiConfig, ...decodedSetup.waApi };
-          }
-          if (decodedSetup.fbConfig) {
-            localStorage.setItem("srisakthi_firebase_config_v1", JSON.stringify(decodedSetup.fbConfig));
-          }
-          if (decodedSetup.pins) {
-            userPins = { ...DEFAULT_PINS, ...decodedSetup.pins };
-            localStorage.setItem("srisakthi_pins_v1", JSON.stringify(userPins));
-          }
-          if (decodedSetup.phones) {
-            techPhones = decodedSetup.phones;
-            localStorage.setItem("srisakthi_phones_v1", JSON.stringify(techPhones));
-          }
-        } else {
-          waApiConfig.accessToken = rawVal;
-        }
-        localStorage.setItem("srisakthi_wa_api_v1", JSON.stringify(waApiConfig));
-        updateWaApiBadge();
-        $("mobile-quick-activate-box").classList.add("hidden");
-        showToast("✅ Mobile Activated! Sending Official Bill now...", "success");
-        $("whatsapp-official-api-btn").click();
-      } catch (e) {
-        showToast("Invalid Token/Link format. Please copy full text from Admin.", "error");
-      }
-    });
+
 
     function renderTechnicianBills() {
       const myBills = allInvoices.filter(inv => inv.attendedBy === currentUserRole);
@@ -1878,21 +2093,21 @@
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="px-2 py-0.5 rounded-md bg-[#0F1E4A] text-white text-xs font-extrabold">#${inv.invoiceNo}</span>
-              <span class="text-xs text-slate-400 font-semibold">${inv.displayDate}</span>
+              <span class="text-xs text-slate-400 font-semibold">${escaped(inv.displayDate)}</span>
               <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${inv.paymentStatus === 'Paid' ? 'bg-blue-100 text-blue-800' : 'bg-rose-100 text-rose-700'}">
                 Cust: ${inv.paymentStatus}
               </span>
               ${inv.paymentStatus === 'Paid' ? `
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isSettled ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
-                  ${isSettled ? '🏢 Office Received' : '⚠️ Handover Due'}
+                  ${isSettled ? handoverLabel(inv) : '⚠️ Handover Due'}
                 </span>
               ` : ''}
             </div>
-            <h4 class="font-bold text-slate-900 text-sm mt-1 truncate">${inv.customerName}</h4>
-            <p class="text-xs text-slate-500 truncate">${inv.product} • ${inv.mobile}</p>
+            <h4 class="font-bold text-slate-900 text-sm mt-1 truncate">${escaped(inv.customerName)}</h4>
+            <p class="text-xs text-slate-500 truncate">${escaped(inv.product)} • ${escaped(inv.mobile)}</p>
           </div>
           <div class="text-right shrink-0">
-            <div class="text-base font-extrabold text-[#0F1E4A]">₹${formatINR(inv.grandTotal)}</div>
+            <div class="text-base font-extrabold text-[#0F1E4A]">₹${formatINR(inv.grandTotal)}${incentivePaise(inv).earned ? `<div class="text-xs font-semibold text-teal-700">Incentive ₹${formatINR(incentivePaise(inv).earned / 100)}</div>` : ""}</div>
             <button type="button" data-inv-id="${inv.invoiceNo}" class="view-tech-inv-btn mt-1.5 px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold transition">
               PDF / WhatsApp
             </button>
@@ -1955,8 +2170,146 @@
       });
     }
 
+    // officeReceived indicates a completed handover. Legacy records have no advance.
+    function advanceAmount(inv) {
+      return inv.paymentStatus === "Paid" && inv.officeReceived
+        ? Number(inv.technicianAdvance || 0) : 0;
+    }
+    function receivedAmount(inv) {
+      return inv.paymentStatus === "Paid" && inv.officeReceived
+        ? (Math.round(inv.grandTotal * 100) - Math.round(advanceAmount(inv) * 100)) / 100 : 0;
+    }
+    function handoverLabel(inv) {
+      const amount = advanceAmount(inv);
+      return amount ? `Received ₹${formatINR(receivedAmount(inv))} · Advance ₹${formatINR(amount)}`
+        : "Received " + (inv.officeReceivedAt || "");
+    }
+
+    function editHandover(inv) {
+      if (currentUserRole !== "ADMIN" || inv.paymentStatus !== "Paid") return;
+      const total = Math.round(inv.grandTotal * 100);
+      const dialog = document.createElement("dialog");
+      dialog.style.cssText = "margin:auto;width:min(92vw,390px);border-radius:18px;padding:22px;color:#102451";
+      dialog.innerHTML = `
+        <form class="space-y-4">
+          <h3 class="font-bold text-lg">Office handover</h3>
+          <p class="text-sm"></p>
+          <div class="flex gap-2">
+            <button type="button" class="rounded-lg bg-emerald-100 flex-1 py-3">All received</button>
+            <button type="button" class="rounded-lg bg-amber-100 flex-1 py-3">Full advance</button>
+          </div>
+          <label class="block font-semibold">Technician advance (₹)
+            <input type="number" inputmode="decimal" min="0" step="0.01" required class="w-full border rounded-lg p-3 mt-1">
+          </label>
+          <output class="block font-bold text-emerald-800"></output>
+          <small class="block">Saving settles this bill and stops handover reminders.</small>
+          <div class="flex gap-3">
+            <button type="button" class="p-3">Cancel</button>
+            <button class="flex-1 bg-blue-900 text-white rounded-lg p-3">Save handover</button>
+          </div>
+          <button type="button" class="text-red-700 font-semibold py-2">Reopen as pending</button>
+        </form>`;
+      const form = dialog.querySelector("form");
+      const [cash, full, cancel, save, reopen] = form.querySelectorAll("button");
+      const input = form.querySelector("input");
+      form.querySelector("p").textContent = `#${inv.invoiceNo} · ${inv.attendedBy} · ₹${formatINR(total / 100)}`;
+      input.max = total / 100;
+      function refresh() {
+        const value = Math.round(input.valueAsNumber * 100);
+        save.disabled = !input.validity.valid || !Number.isSafeInteger(value);
+        form.querySelector("output").textContent = save.disabled ? "Enter a valid amount up to ₹" + formatINR(total / 100)
+          : "Received at office ₹" + formatINR((total - value) / 100);
+      }
+      function selectAmount(amount) { input.value = amount; refresh(); }
+      input.oninput = refresh;
+      cash.onclick = () => selectAmount(0);
+      full.onclick = () => selectAmount(total / 100);
+      cancel.onclick = () => dialog.close();
+      reopen.hidden = !inv.officeReceived;
+      reopen.onclick = () => {
+        if (confirm("Clear this handover and advance and restore the full amount due?")) persist(false);
+      };
+      form.onsubmit = event => {
+        event.preventDefault();
+        refresh();
+        if (!save.disabled) persist(true);
+      };
+      async function persist(settled) {
+        if (currentUserRole !== "ADMIN" || !allInvoices.includes(inv) || inv.paymentStatus !== "Paid") {
+          dialog.close();
+          return showToast("Invoice changed. Open it again.", "error");
+        }
+        const patch = {
+          officeReceived: settled,
+          technicianAdvance: settled ? Math.round(input.valueAsNumber * 100) / 100 : 0,
+          officeReceivedAt: settled ? new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""
+        };
+        form.inert = true;
+        dialog.oncancel = e => e.preventDefault();
+        try {
+          if (db && firebaseUser) {
+            const ref = doc(db, "sseInvoices", `INV_${inv.invoiceNo}`);
+            await updateDoc(ref, patch);
+          }
+          const current = allInvoices.find(i => i.invoiceNo === inv.invoiceNo);
+          if (current) Object.assign(current, patch);
+
+          renderAdminDashboard();
+          dialog.close();
+          showToast((settled ? "Handover saved" : "Handover reopened") + (db && firebaseUser ? "" : " (this device only)"), "success");
+        } catch (err) {
+          form.inert = false;
+          dialog.oncancel = null;
+          showToast("Could not confirm save. Check the invoice.", "error");
+        }
+      }
+      selectAmount(advanceAmount(inv));
+      dialog.onclose = () => dialog.remove();
+      document.body.append(dialog);
+      dialog.showModal();
+    }
+
+    function incentivePaise(inv) {
+      const charge = key => {
+        const value = Number(inv.charges?.[key]);
+        return inv.paymentStatus === "Paid" && Number.isFinite(value) && value > 0
+          ? Math.round(value * 100) : 0;
+      };
+      const amc = charge("amc"), accessories = charge("accessories");
+      return { amc, accessories, earned: Math.round((amc + accessories) / 10) };
+    }
+
+    function renderIncentives(bills) {
+      const groups = new Map();
+      let total = 0;
+      for (const bill of bills) {
+        const entry = incentivePaise(bill);
+        if (!entry.earned) continue;
+        const name = bill.attendedBy || "Unassigned";
+        const row = groups.get(name) || { amc: 0, accessories: 0, earned: 0 };
+        for (const key of Object.keys(row)) row[key] += entry[key];
+        groups.set(name, row);
+        total += entry.earned;
+      }
+      const money = n => "₹" + formatINR(n / 100);
+      $("incentive-total").textContent = money(total);
+      const list = $("incentive-list");
+      list.replaceChildren();
+      if (!groups.size) list.textContent = "No paid AMC or accessories in this period.";
+      for (const [name, row] of groups) {
+        const card = document.createElement("div");
+        card.className = "rounded-xl border border-teal-100 bg-white p-3";
+        card.innerHTML = `<div class="flex justify-between gap-2 font-bold text-teal-900">
+          <span></span><strong>${money(row.earned)}</strong></div>
+          <div class="mt-1 text-xs text-slate-600">AMC ${money(row.amc)} · Accessories ${money(row.accessories)}</div>`;
+        card.querySelector("span").textContent = name;
+        list.append(card);
+      }
+    }
+
     function renderAdminDashboard() {
       const dateFiltered = getFilteredInvoicesByDate();
+      renderIncentives(dateFiltered);
 
       let totalBilled = 0;
       let paidAmount = 0;
@@ -1965,6 +2318,7 @@
       let onlineAmount = 0;
 
       let officeSettledAmount = 0;
+      let advanceTotal = 0;
       let officeSettledCount = 0;
       let techDueAmount = 0;
       let techDueCount = 0;
@@ -1987,7 +2341,8 @@
           else onlineAmount += amt;
 
           if (inv.officeReceived === true) {
-            officeSettledAmount += amt;
+            officeSettledAmount += receivedAmount(inv);
+            advanceTotal += advanceAmount(inv);
             officeSettledCount++;
           } else {
             techDueAmount += amt;
@@ -2010,6 +2365,7 @@
 
       $("kpi-office-settled-count").textContent = `${officeSettledCount} Settled`;
       $("kpi-office-settled-amount").textContent = `₹${formatINR(officeSettledAmount)}`;
+      $("advance-total").textContent = `Technician advance ₹${formatINR(advanceTotal)}`;
 
       $("kpi-tech-due-count").textContent = `${techDueCount} Bills Due`;
       $("kpi-tech-due-amount").textContent = `₹${formatINR(techDueAmount)}`;
@@ -2022,6 +2378,7 @@
       const techRows = TECHNICIANS.map(tech => {
         const techBills = dateFiltered.filter(i => i.attendedBy === tech);
         let tService = 0, tAcc = 0, tCollected = 0, tOfficeReceived = 0, tBalanceDue = 0;
+        let tAdvance = 0;
 
         techBills.forEach(b => {
           const c = b.charges || {};
@@ -2032,7 +2389,8 @@
           if (b.paymentStatus === "Paid") {
             tCollected += amt;
             if (b.officeReceived === true) {
-              tOfficeReceived += amt;
+              tOfficeReceived += receivedAmount(b);
+              tAdvance += advanceAmount(b);
             } else {
               tBalanceDue += amt;
             }
@@ -2051,6 +2409,7 @@
             <td class="py-3 px-3 text-right font-medium text-amber-800">₹${formatINR(tAcc)}</td>
             <td class="py-3 px-3 text-right font-bold text-blue-800">₹${formatINR(tCollected)}</td>
             <td class="py-3 px-3 text-right font-bold text-emerald-700">₹${formatINR(tOfficeReceived)}</td>
+            <td class="py-3 px-3 text-right font-bold text-amber-800">₹${formatINR(tAdvance)}</td>
             <td class="py-3 px-3 text-right font-extrabold ${hasDue ? 'text-rose-700' : 'text-slate-400'}">
               ₹${formatINR(tBalanceDue)}
             </td>
@@ -2084,7 +2443,8 @@
 
       const tableBills = dateFiltered.filter(inv => {
         if (statusFilter === "DUE_FROM_TECH" && !(inv.paymentStatus === "Paid" && !inv.officeReceived)) return false;
-        if (statusFilter === "OFFICE_RECEIVED" && !(inv.paymentStatus === "Paid" && inv.officeReceived === true)) return false;
+        if (statusFilter === "ADVANCE" && !advanceAmount(inv)) return false;
+        if (statusFilter === "OFFICE_RECEIVED" && !receivedAmount(inv)) return false;
         if (statusFilter === "CUST_PENDING" && inv.paymentStatus !== "Pending") return false;
 
         if (!query) return true;
@@ -2115,13 +2475,13 @@
         return `
         <tr class="hover:bg-blue-50/40 transition">
           <td class="py-3 px-3 font-extrabold text-[#0F1E4A]">#${inv.invoiceNo}</td>
-          <td class="py-3 px-3 text-slate-600 font-medium">${inv.displayDate}</td>
+          <td class="py-3 px-3 text-slate-600 font-medium">${escaped(inv.displayDate)}</td>
           <td class="py-3 px-3">
-            <div class="font-bold text-slate-900">${inv.customerName} <span class="text-xs font-normal text-slate-500">(${inv.mobile})</span></div>
-            <div class="text-[11px] font-semibold text-slate-600">${inv.product} • <span class="text-blue-800">${inv.paymentMode}</span></div>
+            <div class="font-bold text-slate-900">${escaped(inv.customerName)} <span class="text-xs font-normal text-slate-500">(${escaped(inv.mobile)})</span></div>
+            <div class="text-[11px] font-semibold text-slate-600">${escaped(inv.product)} • <span class="text-blue-800">${escaped(inv.paymentMode)}</span></div>
           </td>
           <td class="py-3 px-3 font-bold text-slate-800">${inv.attendedBy}</td>
-          <td class="py-3 px-3 text-right font-extrabold text-[#0F1E4A]">₹${formatINR(inv.grandTotal)}</td>
+          <td class="py-3 px-3 text-right font-extrabold text-[#0F1E4A]">₹${formatINR(inv.grandTotal)}${incentivePaise(inv).earned ? `<div class="text-xs font-semibold text-teal-700">Incentive ₹${formatINR(incentivePaise(inv).earned / 100)}</div>` : ""}</td>
           <td class="py-3 px-3 text-center">
             <button
               type="button"
@@ -2141,14 +2501,14 @@
               <button
                 type="button"
                 data-office-id="${inv.invoiceNo}"
-                title="Click to confirm amount received at Sri Sakthi Office"
+                  title="Record office receipt or technician advance"
                 class="toggle-office-btn px-2.5 py-1 rounded-full text-[11px] font-extrabold transition ${
                   isOfficeRec
                     ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
                     : 'bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200'
                 }"
               >
-                ${isOfficeRec ? `🏢 Received ${inv.officeReceivedAt || ''}` : '⚠️ Due from Tech'}
+                  ${isOfficeRec ? handoverLabel(inv) + ' · Edit' : 'Received / Advance'}
               </button>
             ` : `
               <span class="text-[11px] text-slate-400 font-semibold">—</span>
@@ -2197,10 +2557,10 @@
         btn.addEventListener("click", async () => {
           const invNo = btn.dataset.deleteId;
           allInvoices = allInvoices.filter(i => i.invoiceNo !== invNo);
-          localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
+
           if (db && firebaseUser) {
             try {
-              const ref = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${invNo}`);
+              const ref = doc(db, "sseInvoices", `INV_${invNo}`);
               await deleteDoc(ref);
             } catch (e) {
               console.error("Cloud delete error:", e);
@@ -2216,15 +2576,16 @@
         btn.addEventListener("click", async () => {
           const inv = allInvoices.find(i => i.invoiceNo === btn.dataset.toggleId);
           if (!inv) return;
+          if (advanceAmount(inv)) return showToast("Reopen the handover before changing customer payment", "error");
           const nextStatus = inv.paymentStatus === "Paid" ? "Pending" : "Paid";
           inv.paymentStatus = nextStatus;
           if (nextStatus === "Pending") inv.officeReceived = false;
-          localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
+
           renderAdminDashboard();
 
           if (db && firebaseUser) {
             try {
-              const ref = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${inv.invoiceNo}`);
+              const ref = doc(db, "sseInvoices", `INV_${inv.invoiceNo}`);
               await updateDoc(ref, {
                 paymentStatus: nextStatus,
                 officeReceived: nextStatus === "Pending" ? false : (inv.officeReceived || false)
@@ -2240,31 +2601,7 @@
       document.querySelectorAll(".toggle-office-btn").forEach(btn => {
         btn.addEventListener("click", async () => {
           const inv = allInvoices.find(i => i.invoiceNo === btn.dataset.officeId);
-          if (!inv) return;
-          const nextOfficeReceived = !inv.officeReceived;
-          const timeNow = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-          inv.officeReceived = nextOfficeReceived;
-          inv.officeReceivedAt = nextOfficeReceived ? timeNow : "";
-          localStorage.setItem("srisakthi_invoices_v1", JSON.stringify(allInvoices));
-          renderAdminDashboard();
-
-          if (db && firebaseUser) {
-            try {
-              const ref = doc(db, "artifacts", appId, "public", "data", "invoices", `INV_${inv.invoiceNo}`);
-              await updateDoc(ref, {
-                officeReceived: nextOfficeReceived,
-                officeReceivedAt: nextOfficeReceived ? timeNow : ""
-              });
-            } catch (err) {
-              console.error(err);
-            }
-          }
-          showToast(
-            nextOfficeReceived
-              ? `₹${formatINR(inv.grandTotal)} marked RECEIVED AT OFFICE from ${inv.attendedBy}`
-              : `Invoice #${inv.invoiceNo} marked Pending from ${inv.attendedBy}`,
-            "success"
-          );
+          if (inv) editHandover(inv);
         });
       });
 
@@ -2323,7 +2660,7 @@
 
       const headers = [
         "Invoice No", "Date", "Customer Name", "Mobile", "Address", "Product",
-        "Attended By", "Payment Mode", "Customer Status", "Office Handover Status",
+        "Attended By", "Payment Mode", "Customer Status", "Office Handover Status", "Office Received", "Technician Advance", "Incentive (10%)",
         "Service Charges", "Spare Cost", "AMC", "Accessories", "Others", "Grand Total", "Remarks"
       ];
 
@@ -2331,7 +2668,7 @@
         const c = inv.charges || {};
         const officeStatus = inv.paymentStatus !== "Paid"
           ? "N/A (Cust Unpaid)"
-          : (inv.officeReceived ? `Received (${inv.officeReceivedAt || 'Yes'})` : "Pending from Tech");
+          : inv.officeReceived ? (advanceAmount(inv) ? (receivedAmount(inv) ? "Split" : "Advance") : "Received") + " " + (inv.officeReceivedAt || "") : "Pending from Tech";
         return [
           inv.invoiceNo,
           inv.displayDate,
@@ -2343,6 +2680,7 @@
           inv.paymentMode,
           inv.paymentStatus,
           `"${officeStatus}"`,
+          receivedAmount(inv), advanceAmount(inv), incentivePaise(inv).earned / 100,
           c.serviceCharges || 0,
           c.spareCost || 0,
           c.amc || 0,
@@ -2364,205 +2702,113 @@
       showToast("Accounts exported to CSV/Excel!", "success");
     });
 
-    function renderPinSettings() {
-      const allAccounts = ["ADMIN", ...TECHNICIANS];
-      const container = $("pin-settings-list");
-      container.innerHTML = allAccounts.map(acc => {
-        const isTech = acc !== "ADMIN";
-        return `
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
-          <div>
-            <p class="text-sm font-bold text-slate-900">${isTech ? `👨‍🔧 ${acc}` : "🏢 Admin (Office System)"}</p>
-            <p class="text-[11px] text-slate-500">${isTech ? "Set 10-digit WhatsApp number & 4-digit PIN" : "Office System 4-digit PIN"}</p>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            ${isTech ? `
-              <input
-                type="text"
-                inputmode="numeric"
-                maxlength="10"
-                placeholder="WhatsApp Mobile"
-                data-phone-user="${acc}"
-                value="${techPhones[acc] || ""}"
-                class="phone-edit-input w-36 text-center font-bold text-xs border border-slate-300 rounded-xl py-2 px-2 bg-white focus:border-[#0F1E4A] focus:outline-none"
-              />
-            ` : ""}
-            <input
-              type="text"
-              inputmode="numeric"
-              maxlength="4"
-              placeholder="PIN"
-              data-pin-user="${acc}"
-              value="${userPins[acc] || DEFAULT_PINS[acc]}"
-              class="pin-edit-input w-20 text-center font-extrabold tracking-widest text-xs border border-slate-300 rounded-xl py-2 bg-white focus:border-[#0F1E4A] focus:outline-none"
-            />
-            <button
-              type="button"
-              data-save-user="${acc}"
-              class="save-pin-btn px-3.5 py-2 rounded-xl bg-[#0F1E4A] hover:bg-[#1e3a8a] text-white text-xs font-bold transition"
-            >
-              Save
-            </button>
-          </div>
-        </div>
-      `}).join("");
-
-      const savedCfg = localStorage.getItem("srisakthi_firebase_config_v1");
-      if (savedCfg && $("firebase-config-input")) {
-        $("firebase-config-input").value = savedCfg;
+    for(const name of TECHNICIANS) $("activity-filter").add(new Option(name,name));
+    $("activity-filter").onchange=renderActivity;
+    function renderActivity(){
+      if(currentUserRole!=="ADMIN") return;
+      const filter=$("activity-filter").value;
+      const lines=[];
+      const add=(name,at,label)=>{
+        if(at && (!filter || filter===name)) lines.push({name,at:at.toMillis(),label});
+      };
+      for(const s of sessions){
+        add(s.name,s.at,"PIN login");
+        add(s.name,s.ended,"Signed out");
       }
-
-      if ($("wa-phone-number-id")) {
-        $("wa-phone-number-id").value = waApiConfig.phoneNumberId || "1527054080490942";
-        $("wa-template-name").value = waApiConfig.templateName || "service_invoice_bill";
-        $("wa-access-token").value = waApiConfig.accessToken || "";
-        updateWaApiBadge();
+      for(const e of events) add(e.name,e.at,e.action);
+      for(const i of allInvoices) add(i.attendedBy,i.recordedAt,"Invoice #"+i.invoiceNo+" · ₹"+formatINR(i.grandTotal));
+      const target=$("activity-list");
+      target.textContent=lines.length?"":"No activity yet";
+      for(const e of lines.sort((x,y)=>y.at-x.at)){
+        const row=document.createElement("div");
+        row.className="py-3 text-sm";
+        const time=new Date(e.at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"});
+        row.textContent=time+" · "+e.name+" · "+e.label;
+        target.append(row);
       }
-
-      document.querySelectorAll(".pin-edit-input").forEach(inp => {
-        inp.addEventListener("input", (e) => {
-          e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
-        });
-      });
-
-      document.querySelectorAll(".phone-edit-input").forEach(inp => {
-        inp.addEventListener("input", (e) => {
-          e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10);
-        });
-      });
-
-      document.querySelectorAll(".save-pin-btn").forEach(btn => {
-        btn.addEventListener("click", async () => {
-          const userKey = btn.dataset.saveUser;
-          const pinInp = document.querySelector(`.pin-edit-input[data-pin-user="${userKey}"]`);
-          const phoneInp = document.querySelector(`.phone-edit-input[data-phone-user="${userKey}"]`);
-
-          const newPin = pinInp.value.trim();
-          const newPhone = phoneInp ? phoneInp.value.trim() : "";
-
-          if (!/^\d{4}$/.test(newPin)) {
-            showToast("PIN must be exactly 4 digits", "error");
-            return;
-          }
-          if (phoneInp && newPhone && !/^\d{10}$/.test(newPhone)) {
-            showToast("WhatsApp number must be 10 digits", "error");
-            return;
-          }
-
-          try {
-            const updatedPins = { ...userPins, [userKey]: newPin };
-            const updatedPhones = { ...techPhones };
-            if (phoneInp) updatedPhones[userKey] = newPhone;
-
-            if (!db) {
-              userPins = updatedPins;
-              techPhones = updatedPhones;
-              localStorage.setItem("srisakthi_pins_v1", JSON.stringify(userPins));
-              localStorage.setItem("srisakthi_phones_v1", JSON.stringify(techPhones));
-              showToast(`Saved settings for ${userKey}`, "success");
-              return;
-            }
-
-            const pinsDocRef = doc(db, "artifacts", appId, "public", "data", "settings", "userPins");
-            await setDoc(pinsDocRef, { pins: updatedPins, phones: updatedPhones }, { merge: true });
-            showToast(`Updated settings for ${userKey}`, "success");
-          } catch (err) {
-            console.error(err);
-            showToast("Could not update settings", "error");
-          }
-        });
-      });
     }
 
-    $("save-firebase-config-btn")?.addEventListener("click", () => {
-      const raw = $("firebase-config-input").value.trim();
-      if (!raw) {
-        showToast("Please paste your Firebase config JSON first", "error");
-        return;
-      }
-      try {
-        const jsonMatch = raw.match(/\{[\s\S]*\}/);
-        if (!jsonMatch) throw new Error("Invalid format");
-        const parsed = Function('"use strict";return (' + jsonMatch[0] + ')')();
-        if (!parsed || !parsed.apiKey || !parsed.projectId) {
-          throw new Error("Missing apiKey or projectId");
+    function renderPinSettings(){
+      if(currentUserRole!=="ADMIN") return;
+      const area=$("pin-settings-list");
+      area.replaceChildren();
+      for (const name of TECHNICIANS){
+        const profile=profiles[name];
+        const card=document.createElement("form");
+        card.className="rounded-xl border p-4 bg-slate-50 space-y-3";
+        card.innerHTML=`<div class="flex justify-between font-bold"><strong></strong><span class="text-xs"></span></div>
+          <div class="grid sm:grid-cols-2 gap-3">
+            <label class="text-xs">WhatsApp number (optional)
+              <input type="tel" name="phone" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" class="block w-full rounded-lg border p-2 text-base">
+            </label>
+            <label class="text-xs">New 4-digit PIN
+              <input type="password" name="pin" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" class="block w-full rounded-lg border p-2 text-base">
+            </label>
+          </div>
+          <div class="flex flex-wrap gap-2 text-sm font-semibold">
+            <button class="px-4 py-2 rounded-lg bg-blue-900 text-white">Save</button>
+            <button type="button" class="px-4 py-2 rounded-lg border bg-white"></button>
+            <button type="button" class="px-4 py-2 rounded-lg border bg-white">Clear PIN attempts</button>
+          </div>`;
+        const {phone,pin}=card.elements;
+        const [save,toggle,clear]=card.querySelectorAll("button");
+        card.querySelector("strong").textContent=name;
+        const status=card.querySelector("span");
+        status.textContent=!profile?"Not set up":profile.enabled?"Active":"Locked";
+        status.className=profile?.enabled?"text-emerald-700":"text-amber-800";
+        phone.value=profile?.phone || "";
+        pin.required=!profile;
+        pin.placeholder=profile?"Leave blank to keep current PIN":"Set first PIN";
+        toggle.hidden=clear.hidden=!profile;
+        toggle.textContent=profile?.enabled?"Lock":"Unlock";
+        async function record(mode){
+          if(currentUserRole!=="ADMIN" || card.inert)return;
+          const change=mode==="save" && !!pin.value;
+          const action=mode==="clear"?"Attempts cleared":mode==="toggle"?
+            (profile.enabled?"Locked":"Unlocked"):change?(profile?"PIN reset":"PIN created"):"Phone updated";
+          if((mode!=="save" || change) && !confirm(action+" · "+name+" — confirm?"))return;
+          card.inert=true;
+          try{
+            const batch=writeBatch(db);
+            if(change || mode==="toggle") batch.set(doc(db,"sseRevocations",name),{at:serverTimestamp()});
+            if(change) batch.set(doc(db,"sseSecrets",name),{proof:await proofFor(name,pin.value)});
+            if(mode==="toggle" || change || mode==="clear") batch.delete(doc(db,"sseAttempts",name));
+            if(mode==="toggle")batch.update(staffRef(name),{enabled:!profile.enabled,changed:serverTimestamp()});
+            else if(mode==="save"){
+              const patch={phone:phone.value};
+              if(!profile)patch.enabled=true;
+              if(change)patch.changed=serverTimestamp();
+              batch.set(staffRef(name),patch,{merge:true});
+            }
+            batch.set(doc(collection(db,"sseEvents")),{name,action,at:serverTimestamp()});
+            await batch.commit();
+            pin.value="";
+            showToast(action+" · "+name,"success");
+          }catch{showToast("Change failed. Check owner access and network.","error");}
+          finally{card.inert=false;}
         }
-        localStorage.setItem("srisakthi_firebase_config_v1", JSON.stringify(parsed));
-        showToast("✅ Firebase Cloud Sync Connected! Reloading...", "success");
-        setTimeout(() => window.location.reload(), 900);
-      } catch (e) {
-        showToast("Could not read Firebase config. Please paste the { apiKey: ... } block.", "error");
+        card.onsubmit=e=>{e.preventDefault();record("save");};
+        toggle.onclick=()=>record("toggle");
+        clear.onclick=()=>record("clear");
+        area.append(card);
       }
-    });
-
-    $("clear-firebase-config-btn")?.addEventListener("click", () => {
-      localStorage.removeItem("srisakthi_firebase_config_v1");
-      showToast("Reset to Local Mode. Reloading...", "info");
-      setTimeout(() => window.location.reload(), 800);
-    });
-
-    $("save-wa-api-btn")?.addEventListener("click", async () => {
-      const phoneNumberId = $("wa-phone-number-id").value.trim() || "1527054080490942";
-      const templateName = $("wa-template-name").value.trim() || "service_invoice_bill";
-      const accessToken = $("wa-access-token").value.trim();
-
-      if (!accessToken) {
-        showToast("Please paste your Permanent Access Token (EAAB...) first", "error");
-        return;
-      }
-
-      waApiConfig = { phoneNumberId, templateName, accessToken };
-      localStorage.setItem("srisakthi_wa_api_v1", JSON.stringify(waApiConfig));
-      updateWaApiBadge();
-
-      if (db) {
-        try {
-          setLoading(true, "Syncing Office WhatsApp API to all 9 Technicians...");
-          if (!firebaseUser && auth) {
-            const cred = await signInAnonymously(auth);
-            firebaseUser = cred.user;
-          }
-          const pinsDocRef = doc(db, "artifacts", appId, "public", "data", "settings", "userPins");
-          await setDoc(pinsDocRef, { waApi: waApiConfig }, { merge: true });
-          setLoading(false);
-          showToast("✅ Saved to Cloud! All 9 Technician Mobiles Synced.", "success");
-          return;
-        } catch (err) {
-          setLoading(false);
-          console.error("Cloud save WA API error:", err);
-          showToast(`Cloud Sync Error: ${err.message} (Check Firestore Rules)`, "error");
-          return;
-        }
-      }
-
-      showToast("✅ Official Office WhatsApp API Saved Locally!", "success");
-    });
-
-    $("copy-tech-setup-link-btn")?.addEventListener("click", () => {
-      if (!waApiConfig.accessToken) {
-        showToast("First paste your Access Token & click Save!", "error");
-        return;
-      }
-      const savedFb = localStorage.getItem("srisakthi_firebase_config_v1");
-      const bundle = {
-        waApi: waApiConfig,
-        fbConfig: savedFb ? JSON.parse(savedFb) : null,
-        pins: userPins,
-        phones: techPhones
-      };
-      const encoded = btoa(encodeURIComponent(JSON.stringify(bundle)));
-      const baseUrl = window.location.origin + window.location.pathname;
-      const setupUrl = `${baseUrl}#setup=${encoded}`;
-
-      const tempInput = document.createElement("textarea");
-      tempInput.value = setupUrl;
-      document.body.appendChild(tempInput);
-      tempInput.select();
-      document.execCommand("copy");
-      document.body.removeChild(tempInput);
-
-      showToast("📲 Short 1-Click Setup Link Copied! Send it on WhatsApp to your 9 Technicians.", "success");
-    });
+      $("wa-phone-number-id").value=waApiConfig.phoneNumberId;
+      $("wa-template-name").value=waApiConfig.templateName;
+      $("wa-access-token").value="";
+      renderActivity();
+    }
+    $("save-wa-api-btn").onclick=async()=>{
+      if(currentUserRole!=="ADMIN")return;
+      const accessToken=$("wa-access-token").value.trim();
+      if(!accessToken)return showToast("Enter the office token","error");
+      try{
+        await setDoc(doc(db,"ssePrivate","office"),{accessToken,
+          phoneNumberId:$("wa-phone-number-id").value.trim(),
+          templateName:$("wa-template-name").value.trim()});
+        $("wa-access-token").value="";
+        showToast("Owner settings saved","success");
+      }catch{showToast("Settings not saved","error");}
+    };
 
     window.addEventListener("DOMContentLoaded", () => {
       initFirebase();

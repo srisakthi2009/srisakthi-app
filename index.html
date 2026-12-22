@@ -513,32 +513,6 @@
           </div>
         </div>
 
-        <!-- Instant 1-Time Mobile Activation Box (Shows only if token is missing on mobile) -->
-        <div id="mobile-quick-activate-box" class="hidden bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 shadow-md no-print space-y-2.5">
-          <div class="flex items-center justify-between">
-            <h4 class="text-xs sm:text-sm font-extrabold text-amber-950">🔑 1-Time Mobile Office API Activation</h4>
-            <span class="text-[10px] font-bold bg-amber-200 text-amber-900 px-2 py-0.5 rounded-full">One-Time Only</span>
-          </div>
-          <p class="text-xs text-amber-900">
-            Admin வாட்ஸ்அப்பில் அனுப்பிய <strong>Access Token (EAAB...)</strong> அல்லது <strong>Setup Link</strong>-ஐ கீழே Paste செய்து <strong>Activate</strong> அழுத்துங்கள்:
-          </p>
-          <div class="flex gap-2">
-            <input
-              type="text"
-              id="quick-mobile-token-input"
-              placeholder="Paste EAAB... Token or Setup Link here"
-              class="flex-1 rounded-xl border border-amber-400 bg-white px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none"
-            />
-            <button
-              type="button"
-              id="quick-mobile-activate-btn"
-              class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shrink-0"
-            >
-              Activate & Send
-            </button>
-          </div>
-        </div>
-
         <!-- A4 Formatted Invoice Sheet -->
         <div id="printable-invoice-area" class="bg-white rounded-2xl shadow-lg border border-slate-200 p-5 sm:p-10 text-slate-900">
           <div class="flex flex-col sm:flex-row items-center justify-between gap-4 pb-4">
@@ -990,13 +964,7 @@
                 * Phone ID & Template are pre-filled. Just paste your <strong>Access Token</strong> & click Save!
               </p>
               <div class="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  id="copy-tech-setup-link-btn"
-                  class="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition shrink-0"
-                >
-                  📲 Copy 1-Click Tech Setup Link
-                </button>
+
                 <button
                   type="button"
                   id="save-wa-api-btn"
@@ -1009,53 +977,21 @@
           </div>
         </div>
 
-        <!-- Cloud Database Auto-Sync Config Card -->
-        <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
-          <div class="bg-gradient-to-r from-emerald-700 to-teal-700 px-6 py-4 text-white flex items-center justify-between">
-            <div>
-              <h2 class="text-lg font-extrabold">☁️ Live Cloud Sync (Firebase Auto-Connect)</h2>
-              <p class="text-xs text-emerald-100">Connect all 9 technicians' mobiles to your Office Admin PC in real-time</p>
-            </div>
-            <span id="cloud-status-badge" class="px-3 py-1 rounded-full text-xs font-extrabold bg-white/20 text-white">
-              Local Mode
-            </span>
-          </div>
-          <div class="p-5 sm:p-6 space-y-4">
-            <p class="text-xs text-slate-600 leading-relaxed">
-              Paste your free <strong>Google Firebase Config</strong> below once to sync invoices across all devices automatically.
-            </p>
-            <textarea
-              id="firebase-config-input"
-              rows="4"
-              placeholder='Paste Firebase config JSON here, e.g. {"apiKey": "...", "authDomain": "...", "projectId": "..."}'
-              class="w-full rounded-xl border border-slate-300 p-3 text-xs font-mono bg-slate-50 focus:border-[#0F1E4A] focus:bg-white focus:outline-none"
-            ></textarea>
-            <div class="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                id="save-firebase-config-btn"
-                class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
-              >
-                Save & Connect Cloud Sync
-              </button>
-              <button
-                type="button"
-                id="clear-firebase-config-btn"
-                class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition"
-              >
-                Reset to Local Mode
-              </button>
-            </div>
-          </div>
-        </div>
+
 
         <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
           <div class="bg-[#0F1E4A] px-6 py-4 text-white">
             <h2 class="text-lg font-extrabold">Technician WhatsApp Numbers & Login PINs</h2>
-            <p class="text-xs text-blue-200">Save technician mobile numbers for 1-tap WhatsApp balance reminders & manage 4-digit PINs</p>
+            <p class="text-xs text-blue-200">Set a unique four-digit PIN. Reset or lock ends existing access.</p>
           </div>
           <div class="p-5 sm:p-6 space-y-3" id="pin-settings-list"></div>
         </div>
+        <section class="bg-white rounded-2xl p-5">
+          <h3 class="font-bold text-lg">Recent activity</h3>
+          <select id="activity-filter" class="my-3 border rounded-lg p-2"><option value="">All technicians</option></select>
+          <p class="text-xs text-slate-500">Latest 100 logins and owner changes, plus invoices. Times are in India.</p>
+          <div id="activity-list" class="divide-y max-h-96 overflow-auto"></div>
+        </section>
       </section>
 
     </main>
@@ -1064,8 +1000,8 @@
   <!-- ==================== FIREBASE & APP LOGIC ==================== -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, setPersistence, browserSessionPersistence, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, setPersistence, browserSessionPersistence, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, writeBatch, query, where, orderBy, limit, runTransaction, increment, serverTimestamp, doc, getDocFromServer, setDoc, updateDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     const TECHNICIANS = [
       "A Vinoth",
@@ -1079,28 +1015,15 @@
       "GS"
     ];
 
-    const DEFAULT_PINS = {
 
-      "A Vinoth": "1111",
-      "Shanmugam Deepak": "1111",
-      "Prabaharan Dhanapal": "1111",
-      "Arun Muruganandham": "1111",
-      "Balamurugan Pachaivelan": "1111",
-      "Mariyaprakasam Ebienesr": "1111",
-      "NANDHA KUMAR": "1111",
-      "Balakrishna": "1111",
-      "GS": "1111"
-    };
 
     let db = null;
     let auth = null;
     let firebaseUser = null;
-    // Separate the new invoice series from the legacy CRM and cached trial bills.
-    const invoiceAppId = "sri-sakthi-invoice-v2";
-    const appId = typeof __app_id !== 'undefined' ? __app_id : 'sri-sakthi-electronics-crm';
+
 
     let currentUserRole = null;
-    let userPins = { ...DEFAULT_PINS };
+
     let techPhones = {};
     let waApiConfig = {
       phoneNumberId: "1527054080490942",
@@ -1123,7 +1046,7 @@
       };
       const el = document.createElement("div");
       el.className = `pointer-events-auto px-4 py-3 rounded-2xl shadow-lg border text-xs sm:text-sm font-bold flex items-center justify-between gap-2 transition-all transform translate-y-0 ${colors[type] || colors.info}`;
-      el.innerHTML = `<span>${message}</span>`;
+      el.textContent = message;
       container.appendChild(el);
       setTimeout(() => {
         el.style.opacity = "0";
@@ -1170,16 +1093,12 @@
       return Array.from(map.values()).sort((a, b) => parseInt(b.invoiceNo || "0", 10) - parseInt(a.invoiceNo || "0", 10));
     }
 
-    function computeNextInvoiceNo() {
-      if (!allInvoices.length) return "0001";
-      let maxNum = 0;
-      allInvoices.forEach(inv => {
-        const parsed = parseInt(inv.invoiceNo, 10);
-        if (!isNaN(parsed) && parsed > maxNum) {
-          maxNum = parsed;
-        }
-      });
-      return String(maxNum + 1).padStart(4, "0");
+    let sequence = 0;
+    function computeNextInvoiceNo() { return String(sequence+1).padStart(4,"0"); }
+    function escaped(value) {
+      const span = document.createElement("span");
+      span.textContent = value;
+      return span.innerHTML;
     }
 
     function updateInvoiceNumberFields() {
@@ -1190,56 +1109,7 @@
     }
 
     async function initFirebase() {
-      // Load local backup immediately so totals & bill numbers are never blank/0
       try {
-        const savedInv = localStorage.getItem("srisakthi_invoices_v2");
-        if (savedInv) {
-          allInvoices = mergeInvoicesList(JSON.parse(savedInv), []);
-          updateInvoiceNumberFields();
-        }
-      } catch (e) {
-        console.error("Local invoices load error:", e);
-      }
-
-      try {
-        // Check if opened via 1-Click Tech Setup Link (?setup=... or #setup=...)
-        const urlParams = new URLSearchParams(window.location.search);
-        const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
-        const setupParam = urlParams.get("setup") || hashParams.get("setup");
-        if (setupParam) {
-          try {
-            const decodedSetup = JSON.parse(decodeURIComponent(atob(setupParam)));
-            if (decodedSetup.waApi) {
-              localStorage.setItem("srisakthi_wa_api_v1", JSON.stringify(decodedSetup.waApi));
-            }
-            if (decodedSetup.fbConfig) {
-              localStorage.setItem("srisakthi_firebase_config_v1", JSON.stringify(decodedSetup.fbConfig));
-            }
-            if (decodedSetup.pins) {
-              localStorage.setItem("srisakthi_pins_v1", JSON.stringify(decodedSetup.pins));
-            }
-            if (decodedSetup.phones) {
-              localStorage.setItem("srisakthi_phones_v1", JSON.stringify(decodedSetup.phones));
-            }
-            window.history.replaceState({}, document.title, window.location.pathname);
-            setTimeout(() => showToast("✅ Office API & Settings Auto-Configured on this Mobile!", "success"), 600);
-          } catch (e) {
-            console.error("Setup link parse error:", e);
-          }
-        }
-
-        // Load saved WhatsApp API config immediately so it's available right away
-        const savedWaApi = localStorage.getItem("srisakthi_wa_api_v1");
-        if (savedWaApi) {
-          const parsedWa = JSON.parse(savedWaApi);
-          waApiConfig = {
-            phoneNumberId: parsedWa.phoneNumberId || "1527054080490942",
-            templateName: parsedWa.templateName || "service_invoice_bill",
-            accessToken: parsedWa.accessToken || ""
-          };
-        }
-        updateWaApiBadge();
-
         // Default built-in Firebase Config for Sri Sakthi CRM so all 9 technicians auto-connect
         const defaultSriSakthiFirebase = {
           apiKey: "AIzaSyAgjdSJn1SEZ71zWGARE8wCSkgQRoebnnk",
@@ -1251,161 +1121,93 @@
           measurementId: "G-8E8MHRH039"
         };
 
-        const storedCustomConfig = localStorage.getItem("srisakthi_firebase_config_v1");
-        const firebaseConfig = typeof __firebase_config !== 'undefined'
-          ? JSON.parse(__firebase_config)
-          : (storedCustomConfig ? JSON.parse(storedCustomConfig) : defaultSriSakthiFirebase);
-
-        if (!firebaseConfig) {
-          if ($("cloud-status-badge")) $("cloud-status-badge").textContent = "Local Device Mode";
-          const savedPins = localStorage.getItem("srisakthi_pins_v1");
-          const savedPhones = localStorage.getItem("srisakthi_phones_v1");
-          if (savedPins) userPins = { ...DEFAULT_PINS, ...JSON.parse(savedPins) };
-          if (savedPhones) techPhones = JSON.parse(savedPhones);
-          updateInvoiceNumberFields();
-          setLoading(false);
-          $("login-screen").classList.remove("hidden");
-          return;
-        }
-
-        const app = initializeApp(firebaseConfig);
+        const app = initializeApp(defaultSriSakthiFirebase);
         auth = getAuth(app);
         await setPersistence(auth, browserSessionPersistence);
         db = getFirestore(app);
-
-        if ($("cloud-status-badge")) {
-          $("cloud-status-badge").textContent = "🟢 Live Cloud Connected";
-          $("cloud-status-badge").className = "px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-400 text-slate-950";
-        }
-
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-          const cred = await signInWithCustomToken(auth, __initial_auth_token);
-          firebaseUser = cred.user;
-        } else {
-          const cred = await signInAnonymously(auth);
-          firebaseUser = cred.user;
-        }
-
-        subscribeToCloudData();
-
-        onAuthStateChanged(auth, (user) => {
-          firebaseUser = user;
-          if (currentUserRole === "ADMIN" && (!user || user.uid !== ownerUid || !isOwner(user))) {
-            closeOwnerSession();
-
-          }
+        await auth.authStateReady();
+        if (auth.currentUser) await signOut(auth);
+        setLoading(false);
+        $("login-screen").classList.remove("hidden");
+        onAuthStateChanged(auth,user => {
+          if (currentUserRole && (!user || user.uid !== firebaseUser?.uid ||
+              (currentUserRole === "ADMIN" && !isOwner(user)))) closeOwnerSession();
         });
-      } catch (err) {
-        console.error("Firebase init error:", err);
-        if ($("cloud-status-badge")) {
-          $("cloud-status-badge").textContent = "🔴 Cloud Failed (" + (err.code || "error") + ")";
-          $("cloud-status-badge").className = "px-3 py-1 rounded-full text-xs font-extrabold bg-rose-500 text-white";
-        }
+      } catch {
         db = null;
         setLoading(false);
         $("login-screen").classList.remove("hidden");
-        showToast("Cloud connection issue. Running with Local Backup.", "info");
+        showToast("Firebase unavailable. Reconnect and refresh.","error");
       }
     }
-
+    let profiles = {}, sessions = [], events = [];
+    const listeners = [];
+    const staffRef = name => doc(db,"sseStaff",name);
+    const counterRef = () => doc(db,"sseCounters","bills");
+    async function proofFor(name,pin) {
+      // Never publish verifiers, PINs or submitted proofs to other clients.
+      const data = new TextEncoder().encode(JSON.stringify([name,pin]));
+      const digest = await crypto.subtle.digest("SHA-256",data);
+      return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+    }
     function subscribeToCloudData() {
-      if (!firebaseUser || !db) return;
-
-      const pinsDocRef = doc(db, "artifacts", appId, "public", "data", "settings", "userPins");
-
-      getDoc(pinsDocRef).then((docSnap) => {
-        if (docSnap.exists()) {
-          const data = docSnap.data();
-          userPins = { ...DEFAULT_PINS, ...(data.pins || data) };
-          techPhones = data.phones || {};
-          if (data.waApi && data.waApi.accessToken) {
-            waApiConfig = {
-              phoneNumberId: data.waApi.phoneNumberId || "1527054080490942",
-              templateName: data.waApi.templateName || "service_invoice_bill",
-              accessToken: data.waApi.accessToken
-            };
-            localStorage.setItem("srisakthi_wa_api_v1", JSON.stringify(waApiConfig));
-            updateWaApiBadge();
-          }
-        }
-      }).catch(err => console.error("Initial settings fetch error:", err));
-
-      const invoicesRef = collection(db, "artifacts", invoiceAppId, "public", "data", "invoices");
-      onSnapshot(
-        invoicesRef,
-        async (snapshot) => {
-          const cloudList = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-          const localList = JSON.parse(localStorage.getItem("srisakthi_invoices_v2") || "[]");
-          allInvoices = mergeInvoicesList(localList, cloudList);
-
-          // Recovery sync: upload invoices that exist only on this device to the cloud
-          try {
-            const cloudNos = new Set(cloudList.map(c => String(c.invoiceNo)));
-            const missing = localList.filter(l => l && l.invoiceNo && !cloudNos.has(String(l.invoiceNo)));
-            if (missing.length && !window.__syncingLocal) {
-              window.__syncingLocal = true;
-              let ok = 0;
-              for (const inv of missing) {
-                try {
-                  const { id, ...clean } = inv;
-                  await setDoc(doc(db, "artifacts", invoiceAppId, "public", "data", "invoices", `INV_${inv.invoiceNo}`), clean);
-                  ok++;
-                } catch (e) {
-                  console.error("Upload local invoice failed:", e);
-                  showToast(`Cloud upload failed: ${e.code || e.message}. Check Firestore Rules.`, "error");
-                  break;
-                }
-              }
-              window.__syncingLocal = false;
-              if (ok) showToast(`☁️ ${ok} old bills uploaded to cloud from this device`, "success");
-            }
-          } catch (e) { window.__syncingLocal = false; }
-          localStorage.setItem("srisakthi_invoices_v2", JSON.stringify(allInvoices));
-
-          updateInvoiceNumberFields();
-          if (currentUserRole) {
-            refreshActiveViews();
-          }
-          setLoading(false);
-          if (!currentUserRole) {
-            $("login-screen").classList.remove("hidden");
-          }
-        },
-        (error) => {
-          console.error("Invoices listener error:", error);
-          showToast(`Cloud READ blocked: ${error.code || error.message}. Fix Firestore Rules.`, "error");
-          const localList = JSON.parse(localStorage.getItem("srisakthi_invoices_v2") || "[]");
-          allInvoices = mergeInvoicesList(allInvoices, localList);
-          updateInvoiceNumberFields();
-          if (currentUserRole) refreshActiveViews();
-          setLoading(false);
-          $("login-screen").classList.remove("hidden");
-        }
-      );
-
-      onSnapshot(
-        pinsDocRef,
-        (docSnap) => {
-          if (docSnap.exists()) {
-            const data = docSnap.data();
-            userPins = { ...DEFAULT_PINS, ...(data.pins || data) };
-            techPhones = data.phones || {};
-            if (data.waApi) {
-              waApiConfig = {
-                phoneNumberId: data.waApi.phoneNumberId || "1527054080490942",
-                templateName: data.waApi.templateName || "service_invoice_bill",
-                accessToken: data.waApi.accessToken || ""
-              };
-              localStorage.setItem("srisakthi_wa_api_v1", JSON.stringify(waApiConfig));
-              updateWaApiBadge();
-            }
-          }
-          if (currentUserRole === "ADMIN") {
-            renderPinSettings();
-          }
-        },
-        (err) => console.error("Settings listener error:", err)
-      );
+      const admin = currentUserRole === "ADMIN";
+      const bills = collection(db,"sseInvoices");
+      function watch(ref,callback) {
+        listeners.push(onSnapshot(ref,callback,()=>{
+          if (!currentUserRole) return;
+          if (!admin) closeOwnerSession();
+          else showToast("Cloud access denied. Check Firestore Rules.","error");
+        }));
+      }
+      watch(counterRef(),s=>{sequence=s.data()?.n || 0;updateInvoiceNumberFields();});
+      watch(admin ? bills : query(bills,where("attendedBy","==",currentUserRole)),s=>{
+        allInvoices=mergeInvoicesList([],s.docs.map(d=>d.data()));
+        refreshActiveViews();
+        if(admin) renderActivity();
+      });
+      if (!admin) {
+        const ref=doc(db,"sseSessions",firebaseUser.uid);
+        let opened, revoked;
+        const checkAccess=()=>{
+          if (currentUserRole && opened && revoked && opened.toMillis() <= revoked.toMillis()) closeOwnerSession();
+        };
+        watch(ref,s=>{
+          if (!s.data()?.open && currentUserRole) return closeOwnerSession();
+          opened=s.data()?.at;
+          checkAccess();
+        });
+        const signal=doc(db,"sseRevocations",currentUserRole);
+        watch(signal,s=>{
+          if(!s.exists() || !currentUserRole)return;
+          revoked=s.data().at;
+          checkAccess();
+        });
+        // Force periodic server validation even if no invoices have changed.
+        const timer=setInterval(async()=>{
+          try { if (!(await getDocFromServer(ref)).data()?.open) closeOwnerSession(); }
+          catch { closeOwnerSession(); }
+        },60000);
+        listeners.push(()=>clearInterval(timer));
+        setTimeout(closeOwnerSession,12*60*60*1000);
+        return;
+      }
+      watch(collection(db,"sseStaff"),s=>{
+        profiles={};techPhones={};
+        for(const d of s.docs){profiles[d.id]=d.data();techPhones[d.id]=d.data().phone || "";}
+        if (!$("view-pin-settings").classList.contains("hidden")) renderPinSettings();
+        refreshActiveViews();
+      });
+      watch(query(collection(db,"sseSessions"),orderBy("at","desc"),limit(100)),s=>{
+        sessions=s.docs.map(d=>d.data());renderActivity();
+      });
+      watch(query(collection(db,"sseEvents"),orderBy("at","desc"),limit(100)),s=>{
+        events=s.docs.map(d=>d.data());renderActivity();
+      });
+      watch(doc(db,"ssePrivate","office"),s=>{
+        if (s.exists()) waApiConfig=s.data();
+        updateWaApiBadge();
+      });
     }
 
     function updateWaApiBadge() {
@@ -1461,12 +1263,13 @@
         currentUserRole = "ADMIN";
         $("login-form").reset();
         enterAppForRole("ADMIN");
+        subscribeToCloudData();
       } catch (err) {
         if (signedIn) {
           ownerUid = currentUserRole = null;
           try {
             await signOut(auth);
-            firebaseUser = (await signInAnonymously(auth)).user;
+            firebaseUser = null;
           } catch { location.reload(); return; }
         }
         showToast(signedIn ? "Access denied. Use the verified owner Google account." :
@@ -1477,7 +1280,7 @@
       }
     });
 
-    $("login-form").addEventListener("submit", (e) => {
+    $("login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const selectedRole = $("login-user-select").value;
       const enteredPin = $("login-pin-input").value.trim();
@@ -1487,16 +1290,34 @@
         return;
       }
 
-      const expectedPin = userPins[selectedRole] || DEFAULT_PINS[selectedRole];
-      if (enteredPin !== expectedPin) {
-        showToast("Incorrect 4-digit PIN. Please try again.", "error");
-        $("login-pin-input").value = "";
-        return;
-      }
-
-      currentUserRole = selectedRole;
-      $("login-pin-input").value = "";
-      enterAppForRole(selectedRole);
+      if (!db || !/^\d{4}$/.test(enteredPin)) return showToast("Connect and enter four digits.","error");
+      ownerBusy=true;
+      $("login-pin-input").value="";
+      setLoading(true,"Checking PIN…");
+      try {
+        if (auth.currentUser) await signOut(auth);
+        const {user}=await signInAnonymously(auth);
+        const attempt=doc(db,"sseAttempts",selectedRole);
+        const data={uid:user.uid,at:serverTimestamp(),proof:await proofFor(selectedRole,enteredPin)};
+        try { await setDoc(attempt,{...data,count:increment(1)},{merge:true}); }
+        catch (err) {
+          if(err.code!=="permission-denied") throw err;
+          await setDoc(attempt,{...data,count:1});
+        }
+        const batch=writeBatch(db);
+        batch.set(doc(db,"sseSessions",user.uid),{name:selectedRole,open:true,at:serverTimestamp()});
+        batch.delete(attempt);
+        await batch.commit();
+        firebaseUser=user;
+        currentUserRole=selectedRole;
+        enterAppForRole(selectedRole);
+        subscribeToCloudData();
+      } catch(err) {
+        await signOut(auth).catch(()=>{});
+        showToast(err.code==="permission-denied" ?
+          "Check PIN or contact owner. Wait 2 seconds between attempts, 15 minutes after five failures." :
+          "Unable to sign in. Check connection.","error");
+      } finally {ownerBusy=false;setLoading(false);}
     });
 
     // Owner cash book. The invoice store is read-only from this module.
@@ -1717,6 +1538,7 @@
       return {enter,lock,render};
     })();
     function enterAppForRole(role) {
+      $("whatsapp-official-api-btn").style.display = role==="ADMIN"?"":"none";
       $("login-screen").classList.add("hidden");
       $("app-shell").classList.remove("hidden");
 
@@ -1742,20 +1564,22 @@
     }
 
     $("logout-btn").addEventListener("click", async () => {
-      if (currentUserRole === "ADMIN") {
-        currentUserRole = ownerUid = null;
-        finance.lock();
-        $("app-shell").classList.add("hidden");
-        try { await signOut(auth); } finally { closeOwnerSession(); }
-        return;
-      }
+      const wasTech=currentUserRole && currentUserRole!=="ADMIN";
+      currentUserRole=ownerUid=null;
       finance.lock();
-      currentUserRole = null;
       $("app-shell").classList.add("hidden");
-      $("login-screen").classList.remove("hidden");
+      listeners.splice(0).forEach(stop=>stop());
+      try {
+        if (wasTech) await Promise.race([
+          updateDoc(doc(db,"sseSessions",firebaseUser.uid),{open:false,ended:serverTimestamp()}),
+          new Promise(resolve=>setTimeout(resolve,3000))
+        ]).catch(()=>{});
+        await signOut(auth);
+      } finally {closeOwnerSession();}
     });
 
     function switchTab(tabId) {
+      if (["pin-settings","admin-dashboard"].includes(tabId) && currentUserRole!=="ADMIN") return;
       if (tabId === "finance" && currentUserRole !== "ADMIN") return;
       finance.lock();
       const views = [
@@ -1840,9 +1664,11 @@
       }
     });
 
+    let savingBill=false;
     $("invoice-entry-form").addEventListener("submit", async (e) => {
       e.preventDefault();
 
+      if (savingBill || !currentUserRole) return;
       const customerName = $("field-cust-name").value.trim();
       const mobile = $("field-cust-mobile").value.trim();
       const address = $("field-cust-address").value.trim();
@@ -1869,7 +1695,7 @@
 
       const grandTotal = charges.serviceCharges + charges.spareCost + charges.amc + charges.accessories + charges.others;
 
-      const invoiceNo = computeNextInvoiceNo();
+      let invoiceNo = computeNextInvoiceNo();
       const isoDate = getTodayISO();
       const displayDate = formatDisplayDate(isoDate);
 
@@ -1896,17 +1722,18 @@
       };
 
       try {
+        savingBill=true;
         setLoading(true, "Saving Invoice...");
-        // Always save to local list & localStorage immediately so totals & bill no advance instantly
-        allInvoices = mergeInvoicesList(allInvoices, [invoiceData]);
-        localStorage.setItem("srisakthi_invoices_v2", JSON.stringify(allInvoices));
-        updateInvoiceNumberFields();
-        refreshActiveViews();
-
-        if (db && firebaseUser) {
-          const docRef = doc(db, "artifacts", invoiceAppId, "public", "data", "invoices", `INV_${invoiceNo}`);
-          await setDoc(docRef, invoiceData);
-        }
+        const ref=counterRef();
+        invoiceNo=await runTransaction(db, async tx=>{
+          const current=await tx.get(ref);
+          const n=(current.data()?.n || 0)+1;
+          const number=String(n).padStart(4,"0");
+          tx.set(ref,{n});
+          tx.set(doc(db,"sseInvoices","INV_"+number),{...invoiceData,invoiceNo:number,recordedAt:serverTimestamp()});
+          return number;
+        });
+        invoiceData.invoiceNo=invoiceNo;
 
         $("field-cust-name").value = "";
         $("field-cust-mobile").value = "";
@@ -1924,9 +1751,8 @@
       } catch (err) {
         console.error("Save invoice error:", err);
         setLoading(false);
-        showToast(`⚠️ Invoice #${invoiceNo} saved ONLY on this phone — cloud error: ${err.code || err.message}`, "error");
-        openInvoicePreview(invoiceData);
-      }
+        showToast("Bill not confirmed. Check connection and My Bills before retrying.","error");
+      } finally {savingBill=false;}
     });
 
     // Older invoices predate brand selection and carried the Haier heading.
@@ -2111,34 +1937,8 @@
       if (!currentPreviewInvoice) return;
       const inv = currentPreviewInvoice;
 
-      if ((!waApiConfig.accessToken || !waApiConfig.phoneNumberId) && db) {
-        try {
-          setLoading(true, "Fetching Office WhatsApp API from Cloud...");
-          if (!firebaseUser && auth) {
-            const cred = await signInAnonymously(auth);
-            firebaseUser = cred.user;
-          }
-          const pinsDocRef = doc(db, "artifacts", appId, "public", "data", "settings", "userPins");
-          const snap = await getDoc(pinsDocRef);
-          if (snap.exists() && snap.data().waApi) {
-            waApiConfig = { ...waApiConfig, ...snap.data().waApi };
-            localStorage.setItem("srisakthi_wa_api_v1", JSON.stringify(waApiConfig));
-            updateWaApiBadge();
-          }
-          setLoading(false);
-        } catch (e) {
-          setLoading(false);
-          console.error("Cloud fetch WA API error:", e);
-        }
-      }
-
-      if (!waApiConfig.phoneNumberId || !waApiConfig.accessToken) {
-        $("mobile-quick-activate-box").classList.remove("hidden");
-        $("quick-mobile-token-input").focus();
-        showToast("கீழே உள்ள மஞ்சள் பாக்ஸில் Admin அனுப்பிய Token / Link-ஐ Paste செய்து Activate அழுத்துங்கள்!", "error");
-        return;
-      }
-      $("mobile-quick-activate-box").classList.add("hidden");
+      if (currentUserRole !== "ADMIN" || !waApiConfig.accessToken)
+        return showToast("Owner must configure Official WhatsApp first.","error");
 
       const cleanMobile = (inv.mobile || "").replace(/\D/g, "");
       if (cleanMobile.length !== 10) {
@@ -2232,42 +2032,7 @@
       }
     });
 
-    $("quick-mobile-activate-btn")?.addEventListener("click", () => {
-      const rawVal = $("quick-mobile-token-input").value.trim();
-      if (!rawVal) {
-        showToast("Please paste the Token or Setup Link from Admin", "error");
-        return;
-      }
-      try {
-        if (rawVal.includes("setup=")) {
-          const encodedPart = rawVal.split("setup=")[1].split("&")[0];
-          const decodedSetup = JSON.parse(decodeURIComponent(atob(encodedPart)));
-          if (decodedSetup.waApi && decodedSetup.waApi.accessToken) {
-            waApiConfig = { ...waApiConfig, ...decodedSetup.waApi };
-          }
-          if (decodedSetup.fbConfig) {
-            localStorage.setItem("srisakthi_firebase_config_v1", JSON.stringify(decodedSetup.fbConfig));
-          }
-          if (decodedSetup.pins) {
-            userPins = { ...DEFAULT_PINS, ...decodedSetup.pins };
-            localStorage.setItem("srisakthi_pins_v1", JSON.stringify(userPins));
-          }
-          if (decodedSetup.phones) {
-            techPhones = decodedSetup.phones;
-            localStorage.setItem("srisakthi_phones_v1", JSON.stringify(techPhones));
-          }
-        } else {
-          waApiConfig.accessToken = rawVal;
-        }
-        localStorage.setItem("srisakthi_wa_api_v1", JSON.stringify(waApiConfig));
-        updateWaApiBadge();
-        $("mobile-quick-activate-box").classList.add("hidden");
-        showToast("✅ Mobile Activated! Sending Official Bill now...", "success");
-        $("whatsapp-official-api-btn").click();
-      } catch (e) {
-        showToast("Invalid Token/Link format. Please copy full text from Admin.", "error");
-      }
-    });
+
 
     function renderTechnicianBills() {
       const myBills = allInvoices.filter(inv => inv.attendedBy === currentUserRole);
@@ -2295,7 +2060,7 @@
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="px-2 py-0.5 rounded-md bg-[#0F1E4A] text-white text-xs font-extrabold">#${inv.invoiceNo}</span>
-              <span class="text-xs text-slate-400 font-semibold">${inv.displayDate}</span>
+              <span class="text-xs text-slate-400 font-semibold">${escaped(inv.displayDate)}</span>
               <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${inv.paymentStatus === 'Paid' ? 'bg-blue-100 text-blue-800' : 'bg-rose-100 text-rose-700'}">
                 Cust: ${inv.paymentStatus}
               </span>
@@ -2305,8 +2070,8 @@
                 </span>
               ` : ''}
             </div>
-            <h4 class="font-bold text-slate-900 text-sm mt-1 truncate">${inv.customerName}</h4>
-            <p class="text-xs text-slate-500 truncate">${inv.product} • ${inv.mobile}</p>
+            <h4 class="font-bold text-slate-900 text-sm mt-1 truncate">${escaped(inv.customerName)}</h4>
+            <p class="text-xs text-slate-500 truncate">${escaped(inv.product)} • ${escaped(inv.mobile)}</p>
           </div>
           <div class="text-right shrink-0">
             <div class="text-base font-extrabold text-[#0F1E4A]">₹${formatINR(inv.grandTotal)}${incentivePaise(inv).earned ? `<div class="text-xs font-semibold text-teal-700">Incentive ₹${formatINR(incentivePaise(inv).earned / 100)}</div>` : ""}</div>
@@ -2450,12 +2215,12 @@
         dialog.oncancel = e => e.preventDefault();
         try {
           if (db && firebaseUser) {
-            const ref = doc(db, "artifacts", invoiceAppId, "public", "data", "invoices", `INV_${inv.invoiceNo}`);
+            const ref = doc(db, "sseInvoices", `INV_${inv.invoiceNo}`);
             await updateDoc(ref, patch);
           }
           const current = allInvoices.find(i => i.invoiceNo === inv.invoiceNo);
           if (current) Object.assign(current, patch);
-          localStorage.setItem("srisakthi_invoices_v2", JSON.stringify(allInvoices));
+
           renderAdminDashboard();
           dialog.close();
           showToast((settled ? "Handover saved" : "Handover reopened") + (db && firebaseUser ? "" : " (this device only)"), "success");
@@ -2677,10 +2442,10 @@
         return `
         <tr class="hover:bg-blue-50/40 transition">
           <td class="py-3 px-3 font-extrabold text-[#0F1E4A]">#${inv.invoiceNo}</td>
-          <td class="py-3 px-3 text-slate-600 font-medium">${inv.displayDate}</td>
+          <td class="py-3 px-3 text-slate-600 font-medium">${escaped(inv.displayDate)}</td>
           <td class="py-3 px-3">
-            <div class="font-bold text-slate-900">${inv.customerName} <span class="text-xs font-normal text-slate-500">(${inv.mobile})</span></div>
-            <div class="text-[11px] font-semibold text-slate-600">${inv.product} • <span class="text-blue-800">${inv.paymentMode}</span></div>
+            <div class="font-bold text-slate-900">${escaped(inv.customerName)} <span class="text-xs font-normal text-slate-500">(${escaped(inv.mobile)})</span></div>
+            <div class="text-[11px] font-semibold text-slate-600">${escaped(inv.product)} • <span class="text-blue-800">${escaped(inv.paymentMode)}</span></div>
           </td>
           <td class="py-3 px-3 font-bold text-slate-800">${inv.attendedBy}</td>
           <td class="py-3 px-3 text-right font-extrabold text-[#0F1E4A]">₹${formatINR(inv.grandTotal)}${incentivePaise(inv).earned ? `<div class="text-xs font-semibold text-teal-700">Incentive ₹${formatINR(incentivePaise(inv).earned / 100)}</div>` : ""}</td>
@@ -2759,10 +2524,10 @@
         btn.addEventListener("click", async () => {
           const invNo = btn.dataset.deleteId;
           allInvoices = allInvoices.filter(i => i.invoiceNo !== invNo);
-          localStorage.setItem("srisakthi_invoices_v2", JSON.stringify(allInvoices));
+
           if (db && firebaseUser) {
             try {
-              const ref = doc(db, "artifacts", invoiceAppId, "public", "data", "invoices", `INV_${invNo}`);
+              const ref = doc(db, "sseInvoices", `INV_${invNo}`);
               await deleteDoc(ref);
             } catch (e) {
               console.error("Cloud delete error:", e);
@@ -2782,12 +2547,12 @@
           const nextStatus = inv.paymentStatus === "Paid" ? "Pending" : "Paid";
           inv.paymentStatus = nextStatus;
           if (nextStatus === "Pending") inv.officeReceived = false;
-          localStorage.setItem("srisakthi_invoices_v2", JSON.stringify(allInvoices));
+
           renderAdminDashboard();
 
           if (db && firebaseUser) {
             try {
-              const ref = doc(db, "artifacts", invoiceAppId, "public", "data", "invoices", `INV_${inv.invoiceNo}`);
+              const ref = doc(db, "sseInvoices", `INV_${inv.invoiceNo}`);
               await updateDoc(ref, {
                 paymentStatus: nextStatus,
                 officeReceived: nextStatus === "Pending" ? false : (inv.officeReceived || false)
@@ -2904,205 +2669,113 @@
       showToast("Accounts exported to CSV/Excel!", "success");
     });
 
-    function renderPinSettings() {
-      const allAccounts = TECHNICIANS;
-      const container = $("pin-settings-list");
-      container.innerHTML = allAccounts.map(acc => {
-        const isTech = acc !== "ADMIN";
-        return `
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
-          <div>
-            <p class="text-sm font-bold text-slate-900">${isTech ? `👨‍🔧 ${acc}` : "🏢 Admin (Office System)"}</p>
-            <p class="text-[11px] text-slate-500">${isTech ? "Set 10-digit WhatsApp number & 4-digit PIN" : "Office System 4-digit PIN"}</p>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            ${isTech ? `
-              <input
-                type="text"
-                inputmode="numeric"
-                maxlength="10"
-                placeholder="WhatsApp Mobile"
-                data-phone-user="${acc}"
-                value="${techPhones[acc] || ""}"
-                class="phone-edit-input w-36 text-center font-bold text-xs border border-slate-300 rounded-xl py-2 px-2 bg-white focus:border-[#0F1E4A] focus:outline-none"
-              />
-            ` : ""}
-            <input
-              type="text"
-              inputmode="numeric"
-              maxlength="4"
-              placeholder="PIN"
-              data-pin-user="${acc}"
-              value="${userPins[acc] || DEFAULT_PINS[acc]}"
-              class="pin-edit-input w-20 text-center font-extrabold tracking-widest text-xs border border-slate-300 rounded-xl py-2 bg-white focus:border-[#0F1E4A] focus:outline-none"
-            />
-            <button
-              type="button"
-              data-save-user="${acc}"
-              class="save-pin-btn px-3.5 py-2 rounded-xl bg-[#0F1E4A] hover:bg-[#1e3a8a] text-white text-xs font-bold transition"
-            >
-              Save
-            </button>
-          </div>
-        </div>
-      `}).join("");
-
-      const savedCfg = localStorage.getItem("srisakthi_firebase_config_v1");
-      if (savedCfg && $("firebase-config-input")) {
-        $("firebase-config-input").value = savedCfg;
+    for(const name of TECHNICIANS) $("activity-filter").add(new Option(name,name));
+    $("activity-filter").onchange=renderActivity;
+    function renderActivity(){
+      if(currentUserRole!=="ADMIN") return;
+      const filter=$("activity-filter").value;
+      const lines=[];
+      const add=(name,at,label)=>{
+        if(at && (!filter || filter===name)) lines.push({name,at:at.toMillis(),label});
+      };
+      for(const s of sessions){
+        add(s.name,s.at,"PIN login");
+        add(s.name,s.ended,"Signed out");
       }
-
-      if ($("wa-phone-number-id")) {
-        $("wa-phone-number-id").value = waApiConfig.phoneNumberId || "1527054080490942";
-        $("wa-template-name").value = waApiConfig.templateName || "service_invoice_bill";
-        $("wa-access-token").value = waApiConfig.accessToken || "";
-        updateWaApiBadge();
+      for(const e of events) add(e.name,e.at,e.action);
+      for(const i of allInvoices) add(i.attendedBy,i.recordedAt,"Invoice #"+i.invoiceNo+" · ₹"+formatINR(i.grandTotal));
+      const target=$("activity-list");
+      target.textContent=lines.length?"":"No activity yet";
+      for(const e of lines.sort((x,y)=>y.at-x.at)){
+        const row=document.createElement("div");
+        row.className="py-3 text-sm";
+        const time=new Date(e.at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"});
+        row.textContent=time+" · "+e.name+" · "+e.label;
+        target.append(row);
       }
-
-      document.querySelectorAll(".pin-edit-input").forEach(inp => {
-        inp.addEventListener("input", (e) => {
-          e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
-        });
-      });
-
-      document.querySelectorAll(".phone-edit-input").forEach(inp => {
-        inp.addEventListener("input", (e) => {
-          e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10);
-        });
-      });
-
-      document.querySelectorAll(".save-pin-btn").forEach(btn => {
-        btn.addEventListener("click", async () => {
-          const userKey = btn.dataset.saveUser;
-          const pinInp = document.querySelector(`.pin-edit-input[data-pin-user="${userKey}"]`);
-          const phoneInp = document.querySelector(`.phone-edit-input[data-phone-user="${userKey}"]`);
-
-          const newPin = pinInp.value.trim();
-          const newPhone = phoneInp ? phoneInp.value.trim() : "";
-
-          if (!/^\d{4}$/.test(newPin)) {
-            showToast("PIN must be exactly 4 digits", "error");
-            return;
-          }
-          if (phoneInp && newPhone && !/^\d{10}$/.test(newPhone)) {
-            showToast("WhatsApp number must be 10 digits", "error");
-            return;
-          }
-
-          try {
-            const updatedPins = { ...userPins, [userKey]: newPin };
-            const updatedPhones = { ...techPhones };
-            if (phoneInp) updatedPhones[userKey] = newPhone;
-
-            if (!db) {
-              userPins = updatedPins;
-              techPhones = updatedPhones;
-              localStorage.setItem("srisakthi_pins_v1", JSON.stringify(userPins));
-              localStorage.setItem("srisakthi_phones_v1", JSON.stringify(techPhones));
-              showToast(`Saved settings for ${userKey}`, "success");
-              return;
-            }
-
-            const pinsDocRef = doc(db, "artifacts", appId, "public", "data", "settings", "userPins");
-            await setDoc(pinsDocRef, { pins: updatedPins, phones: updatedPhones }, { merge: true });
-            showToast(`Updated settings for ${userKey}`, "success");
-          } catch (err) {
-            console.error(err);
-            showToast("Could not update settings", "error");
-          }
-        });
-      });
     }
 
-    $("save-firebase-config-btn")?.addEventListener("click", () => {
-      const raw = $("firebase-config-input").value.trim();
-      if (!raw) {
-        showToast("Please paste your Firebase config JSON first", "error");
-        return;
-      }
-      try {
-        const jsonMatch = raw.match(/\{[\s\S]*\}/);
-        if (!jsonMatch) throw new Error("Invalid format");
-        const parsed = Function('"use strict";return (' + jsonMatch[0] + ')')();
-        if (!parsed || !parsed.apiKey || !parsed.projectId) {
-          throw new Error("Missing apiKey or projectId");
+    function renderPinSettings(){
+      if(currentUserRole!=="ADMIN") return;
+      const area=$("pin-settings-list");
+      area.replaceChildren();
+      for (const name of TECHNICIANS){
+        const profile=profiles[name];
+        const card=document.createElement("form");
+        card.className="rounded-xl border p-4 bg-slate-50 space-y-3";
+        card.innerHTML=`<div class="flex justify-between font-bold"><strong></strong><span class="text-xs"></span></div>
+          <div class="grid sm:grid-cols-2 gap-3">
+            <label class="text-xs">WhatsApp number (optional)
+              <input type="tel" name="phone" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" class="block w-full rounded-lg border p-2 text-base">
+            </label>
+            <label class="text-xs">New 4-digit PIN
+              <input type="password" name="pin" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" class="block w-full rounded-lg border p-2 text-base">
+            </label>
+          </div>
+          <div class="flex flex-wrap gap-2 text-sm font-semibold">
+            <button class="px-4 py-2 rounded-lg bg-blue-900 text-white">Save</button>
+            <button type="button" class="px-4 py-2 rounded-lg border bg-white"></button>
+            <button type="button" class="px-4 py-2 rounded-lg border bg-white">Clear PIN attempts</button>
+          </div>`;
+        const {phone,pin}=card.elements;
+        const [save,toggle,clear]=card.querySelectorAll("button");
+        card.querySelector("strong").textContent=name;
+        const status=card.querySelector("span");
+        status.textContent=!profile?"Not set up":profile.enabled?"Active":"Locked";
+        status.className=profile?.enabled?"text-emerald-700":"text-amber-800";
+        phone.value=profile?.phone || "";
+        pin.required=!profile;
+        pin.placeholder=profile?"Leave blank to keep current PIN":"Set first PIN";
+        toggle.hidden=clear.hidden=!profile;
+        toggle.textContent=profile?.enabled?"Lock":"Unlock";
+        async function record(mode){
+          if(currentUserRole!=="ADMIN" || card.inert)return;
+          const change=mode==="save" && !!pin.value;
+          const action=mode==="clear"?"Attempts cleared":mode==="toggle"?
+            (profile.enabled?"Locked":"Unlocked"):change?(profile?"PIN reset":"PIN created"):"Phone updated";
+          if((mode!=="save" || change) && !confirm(action+" · "+name+" — confirm?"))return;
+          card.inert=true;
+          try{
+            const batch=writeBatch(db);
+            if(change || mode==="toggle") batch.set(doc(db,"sseRevocations",name),{at:serverTimestamp()});
+            if(change) batch.set(doc(db,"sseSecrets",name),{proof:await proofFor(name,pin.value)});
+            if(mode==="toggle" || change || mode==="clear") batch.delete(doc(db,"sseAttempts",name));
+            if(mode==="toggle")batch.update(staffRef(name),{enabled:!profile.enabled,changed:serverTimestamp()});
+            else if(mode==="save"){
+              const patch={phone:phone.value};
+              if(!profile)patch.enabled=true;
+              if(change)patch.changed=serverTimestamp();
+              batch.set(staffRef(name),patch,{merge:true});
+            }
+            batch.set(doc(collection(db,"sseEvents")),{name,action,at:serverTimestamp()});
+            await batch.commit();
+            pin.value="";
+            showToast(action+" · "+name,"success");
+          }catch{showToast("Change failed. Check owner access and network.","error");}
+          finally{card.inert=false;}
         }
-        localStorage.setItem("srisakthi_firebase_config_v1", JSON.stringify(parsed));
-        showToast("✅ Firebase Cloud Sync Connected! Reloading...", "success");
-        setTimeout(() => window.location.reload(), 900);
-      } catch (e) {
-        showToast("Could not read Firebase config. Please paste the { apiKey: ... } block.", "error");
+        card.onsubmit=e=>{e.preventDefault();record("save");};
+        toggle.onclick=()=>record("toggle");
+        clear.onclick=()=>record("clear");
+        area.append(card);
       }
-    });
-
-    $("clear-firebase-config-btn")?.addEventListener("click", () => {
-      localStorage.removeItem("srisakthi_firebase_config_v1");
-      showToast("Reset to Local Mode. Reloading...", "info");
-      setTimeout(() => window.location.reload(), 800);
-    });
-
-    $("save-wa-api-btn")?.addEventListener("click", async () => {
-      const phoneNumberId = $("wa-phone-number-id").value.trim() || "1527054080490942";
-      const templateName = $("wa-template-name").value.trim() || "service_invoice_bill";
-      const accessToken = $("wa-access-token").value.trim();
-
-      if (!accessToken) {
-        showToast("Please paste your Permanent Access Token (EAAB...) first", "error");
-        return;
-      }
-
-      waApiConfig = { phoneNumberId, templateName, accessToken };
-      localStorage.setItem("srisakthi_wa_api_v1", JSON.stringify(waApiConfig));
-      updateWaApiBadge();
-
-      if (db) {
-        try {
-          setLoading(true, "Syncing Office WhatsApp API to all 9 Technicians...");
-          if (!firebaseUser && auth) {
-            const cred = await signInAnonymously(auth);
-            firebaseUser = cred.user;
-          }
-          const pinsDocRef = doc(db, "artifacts", appId, "public", "data", "settings", "userPins");
-          await setDoc(pinsDocRef, { waApi: waApiConfig }, { merge: true });
-          setLoading(false);
-          showToast("✅ Saved to Cloud! All 9 Technician Mobiles Synced.", "success");
-          return;
-        } catch (err) {
-          setLoading(false);
-          console.error("Cloud save WA API error:", err);
-          showToast(`Cloud Sync Error: ${err.message} (Check Firestore Rules)`, "error");
-          return;
-        }
-      }
-
-      showToast("✅ Official Office WhatsApp API Saved Locally!", "success");
-    });
-
-    $("copy-tech-setup-link-btn")?.addEventListener("click", () => {
-      if (!waApiConfig.accessToken) {
-        showToast("First paste your Access Token & click Save!", "error");
-        return;
-      }
-      const savedFb = localStorage.getItem("srisakthi_firebase_config_v1");
-      const bundle = {
-        waApi: waApiConfig,
-        fbConfig: savedFb ? JSON.parse(savedFb) : null,
-        pins: userPins,
-        phones: techPhones
-      };
-      const encoded = btoa(encodeURIComponent(JSON.stringify(bundle)));
-      const baseUrl = window.location.origin + window.location.pathname;
-      const setupUrl = `${baseUrl}#setup=${encoded}`;
-
-      const tempInput = document.createElement("textarea");
-      tempInput.value = setupUrl;
-      document.body.appendChild(tempInput);
-      tempInput.select();
-      document.execCommand("copy");
-      document.body.removeChild(tempInput);
-
-      showToast("📲 Short 1-Click Setup Link Copied! Send it on WhatsApp to your 9 Technicians.", "success");
-    });
+      $("wa-phone-number-id").value=waApiConfig.phoneNumberId;
+      $("wa-template-name").value=waApiConfig.templateName;
+      $("wa-access-token").value="";
+      renderActivity();
+    }
+    $("save-wa-api-btn").onclick=async()=>{
+      if(currentUserRole!=="ADMIN")return;
+      const accessToken=$("wa-access-token").value.trim();
+      if(!accessToken)return showToast("Enter the office token","error");
+      try{
+        await setDoc(doc(db,"ssePrivate","office"),{accessToken,
+          phoneNumberId:$("wa-phone-number-id").value.trim(),
+          templateName:$("wa-template-name").value.trim()});
+        $("wa-access-token").value="";
+        showToast("Owner settings saved","success");
+      }catch{showToast("Settings not saved","error");}
+    };
 
     window.addEventListener("DOMContentLoaded", () => {
       initFirebase();

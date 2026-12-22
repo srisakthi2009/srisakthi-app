@@ -78,8 +78,9 @@ service cloud.firestore {
     function validFee(f) { return f is int && f >= 0 && f <= 99999; }
     function validBill(b) {
       let c = b.charges;
-      return b.attendedBy == session().name && b.officeReceived == false && b.officeReceivedAt == ''
-        && b.keys().hasOnly(['invoiceNo','isoDate','displayDate','customerName','address','mobile','product','brand','attendedBy','paymentMode','paymentStatus','officeReceived','officeReceivedAt','charges','grandTotal','remarks','createdAt','recordedAt'])
+      return b.attendedBy == session().name
+        && b.get('attendedLabel',b.attendedBy) == staff(b.attendedBy).get('label',b.attendedBy) && b.officeReceived == false && b.officeReceivedAt == ''
+        && b.keys().hasOnly(['invoiceNo','isoDate','displayDate','customerName','address','mobile','product','brand','attendedBy','attendedLabel','paymentMode','paymentStatus','officeReceived','officeReceivedAt','charges','grandTotal','remarks','createdAt','recordedAt'])
         && b.paymentMode in ['Cash','Online'] && b.paymentStatus in ['Paid','Pending']
         && b.brand in ['Haier','Others'] && b.customerName is string && b.address is string
         && b.remarks is string && b.product is string && b.mobile.matches('[0-9]{10}')
@@ -94,8 +95,25 @@ service cloud.firestore {
         && id == 'INV_' + request.resource.data.invoiceNo && request.resource.data.invoiceNo == number(nextNumber())
         && getAfter(/databases/$(database)/documents/sseCounters/bills).data.n == nextNumber()
         && (owner() || validBill(request.resource.data));
-      allow update,delete: if owner();
+      allow update: if owner() && !resource.data.get('cancelled',false)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['customerName','mobile','address','remarks','rev','cancelled','cancelReason','paymentStatus','officeReceived','officeReceivedAt','technicianAdvance'])
+        && request.resource.data.rev == resource.data.get('rev',0)+1
+        && getAfter(/databases/$(database)/documents/sseInvoices/$(id)/history/$(string(request.resource.data.rev))).data.at == request.time;
+      match /history/{revision} {
+        allow read: if owner();
+        allow create: if owner() && request.resource.data.at == request.time
+          && request.resource.data.by == request.auth.uid && request.resource.data.reason.size()>0
+          && revision == string(request.resource.data.rev)
+          && getAfter(/databases/$(database)/documents/sseInvoices/$(id)).data.rev == request.resource.data.rev;
+      }
     }
+    match /sseEmployeeIds/{id} { allow read,write: if owner(); }
+    match /sseDirectory/{id} {
+      allow read: if true;
+      allow create,update: if owner() && request.resource.data.keys().hasOnly(['label','enabled'])
+        && request.resource.data.label is string && request.resource.data.enabled is bool;
+    }
+    match /sseBackups/{id} { allow read,create: if owner(); }
     match /ssePrivate/{id} { allow read,write: if owner(); }
   }
 }

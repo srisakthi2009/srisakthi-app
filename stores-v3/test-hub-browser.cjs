@@ -12,7 +12,7 @@ const path=require('node:path');
    let body;
    if(u.endsWith('firebase-app.js'))body="export function initializeApp(options,name){return {options,name}}";
    else if(u.endsWith('firebase-auth.js'))body=`export const inMemoryPersistence={};export function initializeAuth(){return {currentUser:null}};export async function signInWithEmailAndPassword(auth,email,pw){globalThis.loginCount=(globalThis.loginCount||0)+1;if(pw!=='mock-only')throw Error('Mock wrong password');auth.currentUser={uid:email.startsWith('bad')?'unauthorized':'admin'};globalThis.mockUid=auth.currentUser.uid;return {user:auth.currentUser}};export async function signOut(auth){auth.currentUser=null;globalThis.mockUid=null}`;
-   else body=`export const getFirestore=()=>({});export const collection=(r,...p)=>({path:[...(r.path||[]),...p]});export const doc=(r,...p)=>({path:[...(r.path||[]),...p]});export async function getDoc(ref){const key=ref.path.at(-1);let d=key==='sri-sakthi-electronics'?{name:'Mock organization'}:key==='admin'?{role:'admin',active:true}:null;return {exists:()=>!!d,data:()=>d,id:key}};export async function getDocs(){await new Promise(r=>setTimeout(r,120));return {docs:[],size:0,empty:true}};export const query=(...a)=>a;export const orderBy=(...a)=>a;export const limit=x=>x;export const startAfter=x=>x;export const documentId=()=> '__name__';export const serverTimestamp=()=>null;export function runTransaction(){throw Error('Browser smoke test does not allow writes')}`;
+   else body=`export const getFirestore=()=>({});export const collection=(r,...p)=>({path:[...(r.path||[]),...p]});export const doc=(r,...p)=>({path:[...(r.path||[]),...p]});export async function getDoc(ref){const key=ref.path.at(-1);let d=key==='sri-sakthi-electronics'?{name:'Mock organization'}:key==='admin'?{role:'admin',active:true}:null;return {exists:()=>!!d,data:()=>d,id:key}};export async function getDocs(q){const total=q[0].path.at(-1)==='parts'?(globalThis.mockPartCount||0):0;if(!total){await new Promise(r=>setTimeout(r,120));return {docs:[],size:0,empty:true}}const start=q[3]?Number(q[3].id)+1:0;const docs=Array.from({length:Math.max(0,Math.min(q[2],total-start))},(_,i)=>{const id=String(start+i).padStart(6,'0');return {id,data:()=>({sku:id,name:'Mock part',brand:'Mock',category:'Test',active:true,minStock:1})}});return {docs,size:docs.length,empty:!docs.length}};export const query=(...a)=>a;export const orderBy=(...a)=>a;export const limit=x=>x;export const startAfter=x=>x;export const documentId=()=> '__name__';export const serverTimestamp=()=>null;export function runTransaction(){throw Error('Browser smoke test does not allow writes')}`;
    await route.fulfill({status:200,contentType:'text/javascript',headers:{'access-control-allow-origin':'*'},body});
  });
  await p.goto(pathToFileURL(path.join(__dirname,'stores-v3-dev.html')).href);
@@ -27,6 +27,18 @@ const path=require('node:path');
  assert.equal(await p.locator('#nav').isVisible(),true);console.log('PASS single admin login');
  const nav=p.locator('#nav');
  const report=p.locator('.panel-host:visible');await report.locator('#load').click();assert.equal(await nav.locator('[data-module="stock"]').isDisabled(),true);await p.waitForFunction(()=>!document.querySelector('[data-module="stock"]').disabled);console.log('PASS navigation locked during read');
+ await p.evaluate(()=>globalThis.mockPartCount=1001);
+ await report.locator('#load').click();
+ await p.waitForFunction(()=>!document.querySelector('[data-module="stock"]').disabled);
+ assert.equal(await report.locator('#active').textContent(),'1001');
+ assert.equal(await report.locator('#csv').isEnabled(),true);console.log('PASS report beyond old 1000 limit');
+ await p.evaluate(()=>globalThis.mockPartCount=10001);
+ await report.locator('#load').click();
+ await p.waitForFunction(()=>!document.querySelector('[data-module="stock"]').disabled);
+ assert.match(await report.locator('#report-status').textContent(),/exceeds 10000/);
+ assert.equal(await report.locator('#active').textContent(),'—');assert.equal(await report.locator('#csv').isDisabled(),true);assert.equal(await report.locator('#rows tr').count(),0);console.log('PASS overflow blocks totals and export');
+ await p.evaluate(()=>globalThis.mockPartCount=0);
+ 
  for(const id of ['part-master','stock','purchase-reversal','technician','part-import','backup','reports']){
   await nav.locator('[data-module="'+id+'"]').click();
   await p.waitForFunction(id=>document.querySelector('[data-module="'+id+'"]').getAttribute('aria-current')==='page'&&!document.querySelector('[data-module="'+id+'"]').disabled,id);

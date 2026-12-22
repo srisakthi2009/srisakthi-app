@@ -17,3 +17,20 @@ export function summarizeStock(rows){
 // Import the SKU column as text to preserve leading zeroes; CSV has no type metadata.
 function cell(value){let v=String(value??'');if(/^[\s\u0000-\u001f]*[=+@-]/u.test(v)||/^[\t\r\n]/u.test(v))v="'"+v;return '"'+v.replaceAll('"','""')+'"'}
 export function exportStockCsv(rows){const fields=['sku','name','brand','category','location','minStock','availableQty','state','active'];return '\ufeff'+[fields.map(cell).join(','),...rows.map(r=>fields.map(f=>cell(r[f])).join(','))].join('\r\n')}
+// Read a bounded complete collection; an exact-limit scan needs one extra probe.
+export async function scanCompleteReport(fetchPage,{maxRecords=10000,pageSize=100}={}){
+ if(!Number.isSafeInteger(maxRecords)||maxRecords<1||!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>100)throw Error('Invalid report scan limit');
+ const rows=[],seen=new Set();let cursor=null;
+ while(true){
+  const size=Math.min(pageSize,maxRecords-rows.length+1);
+  const docs=await fetchPage(cursor,size);
+  if(!Array.isArray(docs)||docs.length>size)throw Error('Invalid report page');
+  for(const d of docs){
+   if(typeof d.id!=='string'||!d.id||seen.has(d.id))throw Error('Duplicate or invalid report document');
+   if(rows.length===maxRecords)throw Error('Report exceeds '+maxRecords+' records; summary and CSV not available');
+   seen.add(d.id);rows.push({...d.data(),id:d.id});
+  }
+  if(docs.length<size)return {rows,complete:true};
+  cursor=docs.at(-1);
+ }
+}

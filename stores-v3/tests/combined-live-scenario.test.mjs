@@ -11,7 +11,8 @@ import {encodeBackupDocument,createBackupEnvelope,verifyBackupEnvelope,recordsDi
 import {runCombinedScenario} from '../src/services/combined-live-scenario.mjs';
 const PROJECT='demo-stores-v3',ORG='sri-sakthi-electronics',UID='combined-admin';
 if(process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:8089')throw Error('Emulator only');
-const rules=readFileSync(new URL('../firebase/firestore.stage4.9.draft.rules',import.meta.url),'utf8');
+const productionRules=process.env.STORES_PRODUCTION_RULES==='1';
+const rules=readFileSync(new URL(productionRules?'../firebase/firestore.production.rules':'../firebase/firestore.stage4.9.draft.rules',import.meta.url),'utf8');
 test('combined live scenario uses actual candidate rules and finishes zero test stock',async()=>{
  const env=await initializeTestEnvironment({projectId:PROJECT,firestore:{host:'127.0.0.1',port:8089,rules}});
  try{
@@ -217,5 +218,25 @@ test('Stage 6 admin-only policy: full collection access matrix, revocation and i
    await assertFails(createPart(admin,UID,'REVOKED'));
    await assertFails(setDoc(dref(admin,'members/'+UID),{role:'admin',active:true}));
    await readAll(auth('other-admin'),true);
+ }finally{await env.clearFirestore();await env.cleanup()}
+});
+
+if(productionRules)test('Production disables diagnostic and accidental root members access',async()=>{
+ const env=await initializeTestEnvironment({projectId:PROJECT,firestore:{host:'127.0.0.1',port:8089,rules}});
+ const ref=(db)=>doc(db,'organizations',ORG,'connectionTests',UID);
+ try{
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async c=>{
+    const d=c.firestore();await setDoc(doc(d,'organizations',ORG),{name:'Synthetic'});
+    await setDoc(doc(d,'organizations',ORG,'members',UID),{role:'admin',active:true});
+    await setDoc(doc(d,'members',UID),{role:'admin',active:true});
+  });
+  const db=env.authenticatedContext(UID,{firebase:{sign_in_provider:'password'}}).firestore();
+  await assertSucceeds(getDocFromServer(doc(db,'organizations',ORG)));
+  await assertFails(getDocFromServer(doc(db,'members',UID)));
+  await assertFails(setDoc(doc(db,'members',UID),{role:'admin',active:true}));
+  await assertFails(getDocFromServer(ref(db)));
+  await assertFails(setDoc(ref(db),{status:'ok',checkedBy:UID,checkedAt:serverTimestamp()}));
+  await assertFails(deleteDoc(ref(db)));
  }finally{await env.clearFirestore();await env.cleanup()}
 });

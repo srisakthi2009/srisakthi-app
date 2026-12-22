@@ -72,6 +72,11 @@ jobs:
         env:
           CI: 'true'
         run: npx --no-install firebase emulators:exec --config firebase.stage4-reversal-test.json --project demo-stores-v3 --only firestore "node --test --test-concurrency=1 tests/purchase-reversal-rules.test.mjs tests/combined-live-scenario.test.mjs"
+      - name: Verify production rules candidate on isolated demo emulator
+        env:
+          CI: 'true'
+          STORES_PRODUCTION_RULES: '1'
+        run: npx --no-install firebase emulators:exec --config firebase.production-rules-test.json --project demo-stores-v3 --only firestore "node --test --test-concurrency=1 tests/combined-live-scenario.test.mjs"
       - name: Validate read-only backup envelope
         run: node --test tests/backup-model.test.mjs tests/recovery-check.test.mjs tests/release-candidate.test.mjs
   browser:

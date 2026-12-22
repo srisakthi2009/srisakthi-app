@@ -1,0 +1,101 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'srisakthi.tnj@gmail.com';
+    }
+    function anon() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+    function staff(name) { return get(/databases/$(database)/documents/sseStaff/$(name)).data; }
+    function session() { return get(/databases/$(database)/documents/sseSessions/$(request.auth.uid)).data; }
+    function active(s) {
+      let p = staff(s.name);
+      return s.open && p.enabled && s.at >= p.changed && s.at + duration.value(12,'h') > request.time;
+    }
+    match /sseStaff/{name} {
+      allow read,write: if owner();
+    }
+    match /sseSecrets/{name} {
+      allow write: if owner();
+    }
+    // Commit the attempt before checking it. It cannot be queried by clients.
+    match /sseAttempts/{name} {
+      function valid() {
+        let d = request.resource.data;
+        return anon() && staff(name).enabled && d.keys().hasOnly(['uid','at','proof','count'])
+          && d.uid == request.auth.uid && d.at == request.time && d.count is int
+          && d.proof is string && d.proof.matches('[a-f0-9]{64}');
+      }
+      allow create: if valid() && request.resource.data.count == 1;
+      allow update: if valid() && (
+        (resource.data.at + duration.value(15,'m') <= request.time && request.resource.data.count == 1)
+        || (resource.data.at + duration.value(15,'m') > request.time && resource.data.count < 5 && request.resource.data.count == resource.data.count + 1
+          && resource.data.at + duration.value(2,'s') <= request.time));
+      allow delete: if owner() || (anon() && resource.data.uid == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/sseSessions/$(request.auth.uid)).data.name == name &&
+        getAfter(/databases/$(database)/documents/sseSessions/$(request.auth.uid)).data.at == request.time);
+    }
+    match /sseSessions/{uid} {
+      function login(d) {
+        let attempt = get(/databases/$(database)/documents/sseAttempts/$(d.name)).data;
+        let p = staff(d.name);
+        return anon() && uid == request.auth.uid && d.keys().hasOnly(['name','at','open'])
+          && d.open == true && d.at == request.time && p.enabled && attempt.at >= p.changed
+          && attempt.uid == uid && attempt.at + duration.value(60,'s') > request.time
+          && attempt.proof == get(/databases/$(database)/documents/sseSecrets/$(d.name)).data.proof
+          && !existsAfter(/databases/$(database)/documents/sseAttempts/$(d.name));
+      }
+      allow create: if login(request.resource.data);
+      allow read: if owner() || (anon() && uid == request.auth.uid && active(resource.data));
+      allow update: if anon() && uid == request.auth.uid && resource.data.open &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['open','ended'])
+        && request.resource.data.open == false && request.resource.data.ended == request.time;
+    }
+    match /sseRevocations/{name} {
+      allow write: if owner();
+      allow get: if anon() && session().name == name;
+    }
+    match /sseEvents/{id} {
+      allow read,create: if owner();
+    }
+    function allowed() { return owner() || (anon() && active(session())); }
+    function nextNumber() {
+      return exists(/databases/$(database)/documents/sseCounters/bills)
+        ? get(/databases/$(database)/documents/sseCounters/bills).data.n + 1 : 1;
+    }
+    function number(n) {
+      return (n < 10 ? '000' : n < 100 ? '00' : n < 1000 ? '0' : '') + string(n);
+    }
+    match /sseCounters/bills {
+      allow get: if allowed();
+      allow create,update: if allowed() && request.resource.data.keys().hasOnly(['n'])
+        && request.resource.data.n == nextNumber()
+        && existsAfter(/databases/$(database)/documents/sseInvoices/$('INV_' + number(nextNumber())));
+    }
+    function validFee(f) { return f is int && f >= 0 && f <= 99999; }
+    function validBill(b) {
+      let c = b.charges;
+      return b.attendedBy == session().name && b.officeReceived == false && b.officeReceivedAt == ''
+        && b.keys().hasOnly(['invoiceNo','isoDate','displayDate','customerName','address','mobile','product','brand','attendedBy','paymentMode','paymentStatus','officeReceived','officeReceivedAt','charges','grandTotal','remarks','createdAt','recordedAt'])
+        && b.paymentMode in ['Cash','Online'] && b.paymentStatus in ['Paid','Pending']
+        && b.brand in ['Haier','Others'] && b.customerName is string && b.address is string
+        && b.remarks is string && b.product is string && b.mobile.matches('[0-9]{10}')
+        && b.isoDate is string && b.displayDate is string && b.createdAt is int
+        && validFee(c.amc) && validFee(c.serviceCharges) && validFee(c.accessories)
+        && validFee(c.spareCost) && validFee(c.others)
+        && b.grandTotal == c.amc+c.serviceCharges+c.accessories+c.spareCost+c.others;
+    }
+    match /sseInvoices/{id} {
+      allow read: if owner() || (anon() && active(session()) && resource.data.attendedBy == session().name);
+      allow create: if allowed() && request.resource.data.recordedAt == request.time
+        && id == 'INV_' + request.resource.data.invoiceNo && request.resource.data.invoiceNo == number(nextNumber())
+        && getAfter(/databases/$(database)/documents/sseCounters/bills).data.n == nextNumber()
+        && (owner() || validBill(request.resource.data));
+      allow update,delete: if owner();
+    }
+    match /ssePrivate/{id} { allow read,write: if owner(); }
+  }
+}

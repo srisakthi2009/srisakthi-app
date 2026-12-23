@@ -1,0 +1,54 @@
+name: Stores V3 Android production package compile test
+on:
+  push:
+    branches: [stores-v3-dev]
+    paths: ['.github/workflows/stores-v3-android-production-compile.yml']
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare offline synthetic production package
+        run: |
+          set -eu
+          cat > "$RUNNER_TEMP/compile-config.json" <<'JSON'
+          {"projectId":"srisakthi-stores-prod-compile","firebaseWebConfig":{"apiKey":"AIzaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","authDomain":"srisakthi-stores-prod-compile.firebaseapp.com","projectId":"srisakthi-stores-prod-compile","storageBucket":"srisakthi-stores-prod-compile.firebasestorage.app","messagingSenderId":"123456789012","appId":"1:123456789012:web:abcdef0123456789"}}
+          JSON
+          node stores-v3/prepare-release-candidate.mjs --prepare-private-candidate "$RUNNER_TEMP/compile-config.json" "$RUNNER_TEMP/stores-compile"
+      - name: Install Android SDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+      - name: Bundle and generate Android project
+        run: |
+          cd "$RUNNER_TEMP/stores-compile/android-production"
+          npm install --no-audit --no-fund
+          npm run build
+          npx --no-install cap add android
+          npm run native
+          npx --no-install cap sync android
+      - name: Compile unsigned release variant
+        run: |
+          cd "$RUNNER_TEMP/stores-compile/android-production/android"
+          ./gradlew assembleRelease --no-daemon
+      - name: Verify release package identity without publishing
+        run: |
+          APK="$RUNNER_TEMP/stores-compile/android-production/android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" > "$RUNNER_TEMP/stores-compile/badging.txt"
+          grep "package: name='com.srisakthi.storesv3'" "$RUNNER_TEMP/stores-compile/badging.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/stores-compile/badging.txt"; then exit 1; fi
+          echo "Synthetic configuration only. No APK published, no live Firebase calls, no signing."

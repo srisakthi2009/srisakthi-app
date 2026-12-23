@@ -20,3 +20,6 @@ test('prefix prevents reserved document IDs', () => { for(const sku of ['.','..'
 test('supports punctuation and internal spaces', () => assert.equal(normalizeSku(' a + b.#(c) '),'A + B.#(C)'));
 test('retains leading zeros in encoded slash codes', () => assert.equal(partDocumentId('000/001'),'P_000%2F001'));
 test('document key contains no slash for all printable ASCII inputs', () => { const codes = Array.from({length:94},(_,i)=>String.fromCharCode(33+i)); const ids = codes.map(c=>partDocumentId(c)); assert(ids.every(id=>!id.includes('/'))); assert.equal(new Set(ids).size,68); });
+
+// Include requirements-recovery foundation in existing development test workflow.
+import './recovery-stock-model.test.mjs';

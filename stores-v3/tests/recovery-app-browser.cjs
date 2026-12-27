@@ -55,6 +55,10 @@ module.exports=async browser=>{
     assert.equal(await p.getByRole('button',{name:'Confirm & save'}).isDisabled(),true);assert.match(await p.locator('.review pre').innerText(),/"sku": "0001"/);
     assert.match(await p.locator('.review pre').innerText(),/"lineValuePaise": "48000"/);
     await p.getByRole('button',{name:'Cancel review'}).click();assert.equal(await p.locator('[name=sku]').isEnabled(),true);
+    await p.locator('[data-module=purchaseHistory]').click();await p.getByText('1 matching invoices · 1 lines',{exact:true}).waitFor();
+    await p.locator('[name=search]').fill('no match');await p.getByRole('button',{name:'Apply filters'}).click();await p.getByText('0 matching invoices · 0 lines',{exact:true}).waitFor();
+    await p.locator('[name=search]').fill('0001');await p.getByRole('button',{name:'Apply filters'}).click();await p.getByText('1 matching invoices · 1 lines',{exact:true}).waitFor();
+    const invoiceDl=p.waitForEvent('download');await p.getByRole('button',{name:'Export purchase-invoices Excel'}).click();assert.equal((await invoiceDl).suggestedFilename(),'SSE-demo-purchase-invoices.xlsx');
     await p.locator('[data-module=masters]').click();await p.locator('[name=sku]').fill('00003/A');await p.locator('[name=brand]').fill('Haier');await p.locator('[name=name]').fill('Cover');await p.locator('[name=rate]').fill('25.50');
     assert.equal(await p.locator('[name=category] option').count(),13);await p.getByRole('button',{name:'Review entry'}).click();assert.match(await p.locator('.review pre').innerText(),/"fixedRatePaise": 2550/);
     assert.equal(await p.getByRole('button',{name:'Confirm & save'}).isDisabled(),true);

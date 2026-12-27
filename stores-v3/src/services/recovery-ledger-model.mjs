@@ -31,3 +31,32 @@ export function filterRecoveryLedger(rows,{search='',type='',from='',to='',brand
  if(from)day(from);if(to)day(to);if(from&&to&&from>to)fail('Invalid date range');if(type&&!LEDGER_TYPES.includes(type))fail('Invalid movement type');
  const q=search.trim().toLowerCase();return rows.filter(r=>(!type||r.type===type)&&(!from||r.businessDate>=from)&&(!to||r.businessDate<=to)&&(!brand||r.currentBrand===brand)&&(!category||r.currentGroup===category)&&(!technicianId||r.technicianId===technicianId)&&(!supplierId||r.supplierId===supplierId)&&(!q||[r.sku,r.currentDescription,r.reference,r.operationId,r.ledgerId,r.actor].some(v=>String(v??'').toLowerCase().includes(q))));
 }
+
+// Receipt-level totals and separate line rows prevent invoice tax being
+// repeated per part. Brand/group are immutable receipt line snapshots.
+export function buildPurchaseHistory(receipts,{search='',supplierId='',brand='',category='',orderType='',from='',to=''}={}){
+ if(from)day(from);if(to)day(to);if(from&&to&&from>to)fail('Invalid invoice date range');
+ const headers=[],lines=[],query=search.trim().toLowerCase();
+ for(const [receiptId,r] of index(receipts,'receiptId')){
+  day(r.invoiceDate);day(r.inwardDate);
+  if(!Array.isArray(r.lines)||!r.lines.length||r.lines.length>40||typeof r.invoiceNo!=='string'||typeof r.supplierId!=='string'||typeof r.orderType!=='string')fail('Invalid purchase history');
+  const seen=new Set();let total=0n,quantity=0;
+  const detail=r.lines.map(l=>{
+   if(typeof l.sku!=='string'||seen.has(l.sku)||typeof l.name!=='string'||typeof l.brand!=='string'||typeof l.category!=='string')fail('Invalid receipt line identity');
+   seen.add(l.sku);const q=count(l.quantity,'purchase quantity'),rate=count(l.fixedRatePaise,'historical rate'),value=BigInt(q)*BigInt(rate);
+   if(!q||value.toString()!==l.lineValuePaise)fail('Receipt line valuation mismatch');
+   quantity=count(quantity+q,'invoice quantity');total+=value;
+   return {receiptId,invoiceNo:r.invoiceNo,sku:l.sku,name:l.name,brand:l.brand,category:l.category,quantity:q,fixedRatePaise:rate,lineValuePaise:value.toString()};
+  });
+  if(total.toString()!==r.totalFixedValuePaise)fail('Receipt total mismatch');
+  const tax=r.taxPaise===null?null:count(r.taxPaise,'actual invoice tax');
+  if((from&&r.invoiceDate<from)||(to&&r.invoiceDate>to)||(supplierId&&r.supplierId!==supplierId)||(orderType&&r.orderType!==orderType))continue;
+  if((brand||category)&&!detail.some(l=>(!brand||l.brand===brand)&&(!category||l.category===category)))continue;
+  if(query&&![receiptId,r.invoiceNo,r.supplierId,r.operationId,r.remarks,...detail.flatMap(l=>[l.sku,l.name,l.brand])].some(x=>String(x??'').toLowerCase().includes(query)))continue;
+  headers.push({receiptId,supplierId:r.supplierId,invoiceNo:r.invoiceNo,invoiceDate:r.invoiceDate,inwardDate:r.inwardDate,orderType:r.orderType,brands:[...new Set(detail.map(l=>l.brand))].sort().join(', '),lineCount:detail.length,quantity,totalFixedValuePaise:total.toString(),actualTaxPaise:tax,remarks:r.remarks??'',operationId:r.operationId,actor:r.actor});
+  lines.push(...detail);
+  if(lines.length>10000)fail('Purchase history exceeds safe row limit; narrow invoice dates or filters');
+ }
+ headers.sort((a,b)=>b.invoiceDate.localeCompare(a.invoiceDate)||a.receiptId.localeCompare(b.receiptId));
+ return {headers,lines};
+}

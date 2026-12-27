@@ -28,7 +28,7 @@ const num=(v,label,min=0,max=1e6)=>{if(!/^\d+$/.test(v))throw Error(label+' must
 const todayISO=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const download=(name,text,type='text/csv;charset=utf-8')=>{const a=$('a'),url=URL.createObjectURL(new Blob([text],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 const excelDownload=(name,rows)=>download(name,reportRecoveryXlsx(rows),XLSX_MIME);
-const navItems=[['dashboard','Dashboard'],['masters','Part & Other Masters'],['masterMaintenance','Master Maintenance'],['purchase','Purchase / Inward'],['opening','Opening Stock'],['stockOut','Stock OUT'],['ledger','Stock Ledger'],['audit','Operation Audit'],['reports','Stock & Aging Reports'],['import','Excel / CSV Import'],['technicians','Technician'],['defective','Defective & CN'],['adjustment','Stock Adjustment'],['assets','Tools & Uniforms'],['backup','Backup & Recovery']];
+const navItems=[['dashboard','Dashboard'],['masters','Part & Other Masters'],['masterMaintenance','Master Maintenance'],['purchase','Purchase / Inward'],['purchaseHistory','Purchase History'],['opening','Opening Stock'],['stockOut','Stock OUT'],['ledger','Stock Ledger'],['audit','Operation Audit'],['reports','Stock & Aging Reports'],['import','Excel / CSV Import'],['technicians','Technician'],['defective','Defective & CN'],['adjustment','Stock Adjustment'],['assets','Tools & Uniforms'],['backup','Backup & Recovery']];
 const reportCols=[['sku','Part Code'],['name','Description'],['brand','Brand'],['category','Product Group'],['quantity','Qty'],['stockDate','Date'],['days','Days'],['ageBucket','Aging'],['fixedRatePaise','Rate',amountText],['valuePaise','Value',amountText],['reference','Reference'],['technicianId','Technician']];
 export function mountRecoveryApp(root,client){
  if(!root||!['demo','development'].includes(client?.mode)||typeof client.call!=='function')throw Error('Invalid app configuration');
@@ -49,7 +49,7 @@ export function mountRecoveryApp(root,client){
  async function go(key){
   if(busy)return;if(reviewPending&&!demo&&!confirm('Leave this reviewed entry? If a save was attempted, verify the ledger and operation ID before starting a new entry.'))return;reviewPending=false;active=key;page++;main.replaceChildren();for(const [id,b] of buttons)b.setAttribute('aria-current',id===key?'page':'false');
   try{
-   if(key==='dashboard')await dashboard(page);else if(key==='reports')await reports(page);else if(key==='masters')masters();else if(key==='masterMaintenance')masterMaintenance();else if(key==='ledger')ledger();else if(key==='audit')operationAudit();else if(key==='purchase')purchase();else if(key==='opening')opening();else if(key==='stockOut')stockOut();else if(key==='import')csvImport();else if(key==='technicians')technicians();else if(key==='defective')defective();else if(key==='adjustment')adjustment();else if(key==='assets')assets();else if(key==='backup')backup();else pending(key);
+   if(key==='dashboard')await dashboard(page);else if(key==='reports')await reports(page);else if(key==='masters')masters();else if(key==='masterMaintenance')masterMaintenance();else if(key==='ledger')ledger();else if(key==='audit')operationAudit();else if(key==='purchase')purchase();else if(key==='purchaseHistory')purchaseHistory();else if(key==='opening')opening();else if(key==='stockOut')stockOut();else if(key==='import')csvImport();else if(key==='technicians')technicians();else if(key==='defective')defective();else if(key==='adjustment')adjustment();else if(key==='assets')assets();else if(key==='backup')backup();else pending(key);
   }catch(e){main.append($('p',e.message,'error'));}
  }
  function pending(key){title(navItems.find(([k])=>k===key)[1],'Further workflow integration');const p=panel('Interface pending','The server model exists; this screen is not enabled in this increment.');p.classList.add('pending');main.append(p);}
@@ -146,6 +146,26 @@ export function mountRecoveryApp(root,client){
   review(f,'purchase',()=>{if(!lines.length)throw Error('Add at least one invoice line');const {tax,...v}=values(i),sorted=[...lines].sort((a,b)=>a.sku<b.sku?-1:a.sku>b.sku?1:0);
    return {...v,taxPaise:rupeesToPaise(tax,{optional:true}),lines:sorted.map(x=>({sku:x.sku,quantity:x.quantity})),reviewedLines:sorted};},f);
   f.addEventListener('saved',()=>{lines=[];draw();l.reset()});
+ }
+ function purchaseHistory(){
+  title('Purchase History','Invoice-date search. Historical fixed-rate value is not actual supplier cost. Actual invoice tax is shown once per invoice; unknown stays Unknown.');
+  const p=panel('Find supplier invoices'),f=$('div',undefined,'toolbar'),out=$('div'),st=feedback(p);p.append(f,out);main.append(p);
+  const inputs={};
+  for(const [label,key,type] of [['Invoice / part / description','search','text'],['Supplier ID','supplierId','text'],['Brand at purchase','brand','text'],['Order type','orderType','text'],['Invoice from','from','date'],['Invoice to','to','date']]){
+   const x=field(label,key,type,{required:false});f.append(x.l);inputs[key]=x.i;
+  }
+  const g=field('Product group at purchase','category','select',{required:false,values:[['','All'],...PRODUCT_GROUPS]});f.append(g.l);inputs.category=g.i;
+  let revision=0;
+  async function load(){const n=++revision;out.replaceChildren();message(st,'Loading…');try{
+   const r=await client.call('purchaseHistory',{filters:values(inputs)});if(n!==revision)return;
+   out.append($('h3','Invoice register'),table(r.headers,[['invoiceNo','Invoice'],['supplierId','Supplier'],['invoiceDate','Invoice date'],['inwardDate','Inward date'],['orderType','Order type'],['brands','Brands at purchase'],['quantity','Qty'],['totalFixedValuePaise','Fixed value',amountText],['actualTaxPaise','Actual tax',amountText],['remarks','Remarks'],['receiptId','Receipt ID']]));
+   exportLoaded(out,'purchase-invoices',r.headers,st);
+   out.append($('h3','All lines of matching invoices'),table(r.lines,[['invoiceNo','Invoice'],['receiptId','Receipt ID'],['sku','Part Code'],['name','Description at purchase'],['brand','Brand'],['category','Group'],['quantity','Qty'],['fixedRatePaise','Historical rate',amountText],['lineValuePaise','Fixed value',amountText]]));
+   exportLoaded(out,'purchase-lines',r.lines,st);
+   message(st,r.headers.length+' matching invoices · '+r.lines.length+' lines');
+  }catch(e){if(revision===n)message(st,e.message,'error');}}
+  for(const i of Object.values(inputs))i.addEventListener('input',()=>{revision++;out.replaceChildren();message(st,'Apply filters to refresh.');});
+  f.append(button('Apply filters',load,'primary'));load();
  }
  function opening(){
   title('Opening Stock','Verified count only. Opening cannot overwrite existing stock.');

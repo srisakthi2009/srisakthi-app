@@ -5,7 +5,7 @@ import {buildOperationAudit,filterOperationAudit,buildClaimTimeline,recoveryAudi
 // Factory inputs are deployment configuration, never request body values.
 // No server listener, hosting, live Firebase access or production restore.
 import * as posting from './recovery-posting.mjs';
-import {buildRecoveryLedger,filterRecoveryLedger} from './recovery-ledger-model.mjs';
+import {buildRecoveryLedger,filterRecoveryLedger,buildPurchaseHistory} from './recovery-ledger-model.mjs';
 import {normalizeSku,partDocumentId,validatePart} from './part-model.mjs';
 import {resolvePurchaseLine,validateRecoveryPart} from './recovery-stock-model.mjs';
 import {buildRecoveryReport,selectRecoveryReport,recoveryReportCSV} from './recovery-report-model.mjs';
@@ -184,6 +184,10 @@ export function createRecoveryServer({auth,db,serverTimestamp,Timestamp,now=()=>
     if(rate!==null&&(!Number.isSafeInteger(rate)||rate<0))fail('Invalid old part valuation');
     return {part:{sku,name,brand,category,active:master.active,fixedRatePaise:rate}};
    });
+  }
+  if(action==='purchaseHistory'){
+   checkKeys(input,['filters']);const snap=await read(actor,['receipts']);
+   return buildPurchaseHistory(fromRecords(snap.records).receipts,filters(input.filters,['search','supplierId','brand','category','orderType','from','to']));
   }
   if(action==='ledgerReport'){
    checkKeys(input,['filters','csv']);const snap=await read(actor,LEDGER_COLLECTIONS),report=buildRecoveryLedger({...fromRecords(snap.records),complete:true}),rows=filterRecoveryLedger(report,filters(input.filters,['search','type','from','to','brand','category','technicianId','supplierId']));

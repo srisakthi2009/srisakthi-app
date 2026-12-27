@@ -69,6 +69,7 @@ export async function exerciseRecoveryRequirements({config,db,auth,user,Timestam
   const assets=await run('assetReport',{filters:{technicianId:'TECH1'}});assert.equal(assets.summary.available.quantity,4);assert.equal(assets.summary.assigned.quantity,1);assert.equal(await qty(sku),balance);
   const dashboard=await run('dashboard');assert.equal(dashboard.good.quantity,6);assert.equal(dashboard.cn.receivedCreditPaise,'1000');
   for(const [id] of REPORTS){const result=await run('stockReport',{id});assert(Array.isArray(result.rows));const csv=await run('stockReport',{id,csv:true});assert.equal(typeof csv.csv,'string');}
+  const history=await run('purchaseHistory',{filters:{search:'SYN-INV-1'}});assert.equal(history.headers.length,1);assert.equal(history.lines.length,2);assert.equal(history.headers[0].totalFixedValuePaise,'22500');assert.equal(history.headers[0].actualTaxPaise,null);
   const ledger=(await run('ledgerReport',{filters:{search:sku}})).rows;assert(ledger.some(r=>r.type==='stockAdjustment'));assert(ledger.some(r=>r.type==='purchase'));
   const audit=(await run('masterAudit',{kind:'masters',key:sku})).rows;assert(audit.some(r=>r.before?.fixedRatePaise===2500&&r.after?.fixedRatePaise===3500));
   const xlsx=writeRecoveryXlsx([['sku','quantity'],[sku,balance]]);assert((await readRecoveryZip(xlsx)).has('xl/worksheets/sheet1.xml'));

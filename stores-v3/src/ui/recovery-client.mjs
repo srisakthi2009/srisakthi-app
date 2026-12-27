@@ -3,7 +3,7 @@ import {DEFECTIVE_STATUSES} from '../services/recovery-workflow-contract.mjs';
 // Browser-side development API adapter. No Firebase admin credentials, no
 // global token storage. Host must supply a verified DEV Firebase login token.
 // No default live connection: sample app uses createDemoClient.
-import {filterRecoveryLedger} from '../services/recovery-ledger-model.mjs';
+import {filterRecoveryLedger,buildPurchaseHistory} from '../services/recovery-ledger-model.mjs';
 import {buildRecoveryReport,selectRecoveryReport,recoveryReportCSV} from '../services/recovery-report-model.mjs';
 import {buildRecoveryAssetReport,filterRecoveryAssetRows} from '../services/recovery-asset-report.mjs';
 import {DEMO_SNAPSHOT} from '../services/recovery-report-demo.mjs';
@@ -49,6 +49,7 @@ export function createDemoClient(){
    return {rows:statuses.map((to,revision)=>({claimId:claim.claimId,oldSku:claim.oldSku,revision,eventDate:claim.arrivalDate,postedAt:null,from:statuses[revision-1]??null,to,actor:'demo',operationId:'DEMO-E'+revision,remarks:'Synthetic sample event',expectedClaimPaise:revision===0?claim.expectedClaimPaise:null}))};
   }
   if(action==='masterAudit')return {rows:[]};
+  if(action==='purchaseHistory')return buildPurchaseHistory([{receiptId:'DEMO-RECEIPT',supplierId:'DEMO-S1',invoiceNo:'DEMO-INVOICE',invoiceDate:'2026-12-20',inwardDate:'2026-12-20',orderType:'Normal',taxPaise:null,remarks:'Synthetic sample',operationId:'DEMO-OP1',actor:'demo',totalFixedValuePaise:'48000',lines:[{sku:'0001',name:'Demo drain pump',brand:'Haier',category:'Washing Machine',quantity:2,fixedRatePaise:24000,lineValuePaise:'48000'}]}],input.filters);
   if(action==='ledgerReport'){
    const rows=filterRecoveryLedger([{ledgerId:'DEMO-L1',businessDate:'2026-12-20',type:'purchase',sku:'0001',currentDescription:'Demo drain pump',currentBrand:'Haier',currentGroup:'Washing Machine',quantity:2,storeIn:2,storeOut:0,beforeQty:6,afterQty:8,knownValuePaise:'52000',unknownRateQty:0,reference:'DEMO-INVOICE',invoiceDate:'2026-12-20',supplierId:'DEMO-S1',technicianId:'',disposition:'',reason:'',remarks:'',operationId:'DEMO-OP1',actor:'demo'}],input.filters);
    return input.csv?{csv:recoveryReportCSV(rows)}:{rows:structuredClone(rows)};

@@ -718,7 +718,7 @@ test('shared claim transition choices match server rules and demo is read-only f
 });
 
 import {postRecoveryMasterUpdate} from '../src/services/recovery-posting.mjs';
-import {buildRecoveryLedger,filterRecoveryLedger} from '../src/services/recovery-ledger-model.mjs';
+import {buildRecoveryLedger,filterRecoveryLedger,buildPurchaseHistory} from '../src/services/recovery-ledger-model.mjs';
 const editPart=(op='EDIT1',expectedRevision=0,active=true,overrides={})=>{
  const {active:ignored,...record}=master(sku);return {operationId:op,kind:'masters',key:sku,expectedRevision,active,reason:'Owner verified change',record:{...record,...overrides}};
 };
@@ -874,4 +874,20 @@ test('admin session audit is verified-token scoped, persistent, idempotent and e
  f.delete(p('balances',partId));f.delete(p('balances',partId2));await run('opening',opening());await run('opening',{...opening('OPEN2',0,[]),sku:sku2,source:'new-empty'});
  const pause={pauseId:'AUDIT_BACKUP',confirmed:true};await run('backupPause',pause);
  const b=await run('backupExport',pause);assert(!b.content.includes('sessionAudit'));
+});
+
+test('purchase history preserves original lines, single invoice tax, exact fixed valuation and read-only filters',async()=>{
+ const {run,f}=serverFixture();const input={...purchase('HIST','INV-0001',[{sku,quantity:2},{sku:sku2,quantity:1}]),taxPaise:150};
+ const posted=await run('purchase',input);
+ const before=f.entries(),r=await run('purchaseHistory',{filters:{search:sku}});
+ assert.equal(r.headers.length,1);assert.equal(r.lines.length,2);assert.equal(r.headers[0].actualTaxPaise,150);assert.equal(r.headers[0].totalFixedValuePaise,posted.totalFixedValuePaise);
+ assert(r.lines.every(l=>!('actualTaxPaise' in l)));assert.deepEqual(f.entries(),before);
+ await run('masterUpdate',editPart('HIST_EDIT',0,true,{fixedRatePaise:7000,name:'Changed name'}));
+ const after=await run('purchaseHistory',{filters:{supplierId:'S1',brand:r.lines[0].brand}});assert.deepEqual(after,r);
+ assert.equal((await run('purchaseHistory',{filters:{search:'no match'}})).headers.length,0);
+ await assert.rejects(run('purchaseHistory',{filters:{from:'2026-12-31',to:'2026-01-01'}}),/date range/);
+ await assert.rejects(run('purchaseHistory',{},'viewer'),/admin/);
+ await assert.rejects(run('purchaseHistory',{filters:{collection:'members'}}),/Unexpected/);
+ const corrupt=structuredClone(f.read(p('receipts',posted.receiptId)));corrupt.totalFixedValuePaise='1';
+ assert.throws(()=>buildPurchaseHistory([corrupt]),/total mismatch/);
 });

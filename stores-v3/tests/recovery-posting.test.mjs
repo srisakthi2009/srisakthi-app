@@ -691,3 +691,27 @@ test('sample UI cannot post and exact decimal fixed-rate conversion rejects malf
  assert.equal(rupeesToPaise('25.50'),2550);assert.equal(rupeesToPaise('0.01'),1);assert.equal(rupeesToPaise('',{optional:true}),null);
  for(const bad of ['1e3','25.123','-1','NaN',' 1'])assert.throws(()=>rupeesToPaise(bad));
 });
+
+test('workflow read views expose only approved fields and current linked records without writes',async()=>{
+ const {run,f}=serverFixture();await run('purchase',purchase());const issue=await run('technicianIssue',techIssue('TECH-UI',2));
+ const open=(await run('workflowRows',{kind:'outstanding'})).rows;assert.equal(open.length,1);assert.equal(open[0].slipId,issue.slipId);assert.equal(open[0].quantity,2);assert(!('allocations' in open[0]));
+ const used=await run('technicianReturn',techReturn(issue.slipId,'USED-UI','Used / Consumed',1));const claim=await run('defectiveIntake',intake(used.returnId));
+ const before=f.entries();const consumed=(await run('workflowRows',{kind:'consumption'})).rows;assert.equal(consumed[0].returnId,used.returnId);
+ const claims=(await run('workflowRows',{kind:'claims'})).rows;assert.equal(claims[0].claimId,claim.claimId);assert.equal(claims[0].revision,0);
+ assert.equal((await run('workflowRows',{kind:'batches'})).rows[0].quantity,1);
+ assert.equal((await run('workflowRows',{kind:'technicians'})).rows[0].id,'TECH1');assert.deepEqual(f.entries(),before);
+ await assert.rejects(run('workflowRows',{kind:'members'}),/Unknown/);await assert.rejects(run('workflowRows',{kind:'claims',collection:'members'}),/Unexpected/);await assert.rejects(run('workflowRows',{kind:'claims'},'viewer'),/admin/);
+});
+test('backup controls recover paused state after page reload without exposing another owner pause ID',async()=>{
+ const {run,f}=serverFixture(),input={pauseId:'UI_BACKUP',confirmed:true};f.set(org+'/members/otheradmin',{active:true,role:'admin'});
+ assert.deepEqual(await run('backupStatus'),{paused:false,owned:false,pauseId:null});await run('backupPause',input);
+ assert.deepEqual(await run('backupStatus'),{paused:true,owned:true,pauseId:input.pauseId});assert.deepEqual(await run('backupStatus',{},'otheradmin'),{paused:true,owned:false,pauseId:null});
+ await assert.rejects(run('backupStatus',{},'viewer'),/admin/);await assert.rejects(run('backupStatus',{owner:'admin'}),/Unexpected/);
+ await run('backupResume',input);assert.deepEqual(await run('backupStatus'),{paused:false,owned:false,pauseId:null});
+});
+import {nextClaimStatuses} from '../src/services/recovery-workflow-contract.mjs';
+test('shared claim transition choices match server rules and demo is read-only for new screens',async()=>{
+ assert.deepEqual(nextClaimStatuses('Under Company Inspection'),['Warranty Approved','Warranty Rejected']);assert.deepEqual(nextClaimStatuses('Warranty Rejected'),['Closed']);assert.deepEqual(nextClaimStatuses('Closed'),[]);
+ const demo=createDemoClient();assert.equal((await demo.call('workflowRows',{kind:'outstanding'})).rows[0].sku,'0003');assert.equal((await demo.call('assetReport',{})).summary.assigned.quantity,1);
+ for(const action of ['technicianIssue','technicianReturn','defectiveIntake','defectiveStatus','adjustment','assetRegister','assetIssue','assetReturn','backupPause','backupResume'])await assert.rejects(demo.call(action,{}),/read-only/);
+});

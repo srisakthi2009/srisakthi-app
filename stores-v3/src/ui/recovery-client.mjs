@@ -2,6 +2,7 @@
 // global token storage. Host must supply a verified DEV Firebase login token.
 // No default live connection: sample app uses createDemoClient.
 import {buildRecoveryReport,selectRecoveryReport,recoveryReportCSV} from '../services/recovery-report-model.mjs';
+import {buildRecoveryAssetReport,filterRecoveryAssetRows} from '../services/recovery-asset-report.mjs';
 import {DEMO_SNAPSHOT} from '../services/recovery-report-demo.mjs';
 import {normalizeSku} from '../services/part-model.mjs';
 import {resolvePurchaseLine,validateRecoveryPart} from '../services/recovery-stock-model.mjs';
@@ -18,9 +19,14 @@ export function createRecoveryClient({tokenProvider,projectId,fetchImpl=globalTh
 }
 export function createDemoClient(){
  const r=buildRecoveryReport(DEMO_SNAPSHOT);
+ const asset=buildRecoveryAssetReport({complete:true,assets:[{assetId:'DEMO-ASSET',code:'UN-01',name:'Demo uniform',category:'Uniform',serial:null,quantity:3,availableQty:2,assignedQty:1,damagedQty:0,lostQty:0,unitValuePaise:50000,depositPaise:null}],assetAssignments:[{assignmentId:'DEMO-ASSIGN',assetId:'DEMO-ASSET',code:'UN-01',serial:null,technicianId:'DEMO-TECH-1',issueDate:'2026-12-20',condition:'Good',quantity:1,outstandingQty:1,returnedQty:0,damagedQty:0,lostQty:0,unitValuePaise:50000,depositPaise:null}],assetEvents:[]});
+ const demoRows={outstanding:DEMO_SNAPSHOT.technicianOutstanding,consumption:[{returnId:'DEMO-USED',technicianId:'DEMO-TECH-1',sku:'0001',quantity:1,returnDate:'2026-12-20',disposition:'Used / Consumed'}],claims:DEMO_SNAPSHOT.defectiveClaims.map(c=>({...c,revision:0,lastStatusDate:c.arrivalDate})),batches:DEMO_SNAPSHOT.batches.filter(b=>b.quantity>0),adjustments:[],technicians:[{id:'DEMO-TECH-1',name:'Demo technician',active:true}]};
  return Object.freeze({mode:'demo',async call(action,input={}){
   if(action==='dashboard')return structuredClone(r);
   if(action==='stockReport'){const rows=selectRecoveryReport(r,input.id,input.filters);return input.csv?{csv:recoveryReportCSV(rows)}:{rows:structuredClone(rows)};}
+  if(action==='workflowRows'&&Object.hasOwn(demoRows,input.kind))return {rows:structuredClone(demoRows[input.kind])};
+  if(action==='assetReport'){const pending=filterRecoveryAssetRows(asset.pending,input.filters);return input.csv?{csv:recoveryReportCSV(pending)}:structuredClone({...asset,pending});}
+  if(action==='backupStatus')return {paused:false,owned:false,pauseId:null};
   if(action==='masterLookup'){
    const sku=normalizeSku(input.sku),m=DEMO_SNAPSHOT.masters.find(x=>x.sku===sku);
    if(!m)fail('Demo part not found. Try 0001 or 0002.');

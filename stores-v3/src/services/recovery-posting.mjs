@@ -2,6 +2,8 @@
 // Storage transaction contract: all reads before writes, atomic commit with retry.
 // No Firebase initialization, deployment, or production project access here.
 import {createHash} from 'node:crypto';
+import {DEFECTIVE_STATUSES,nextClaimStatuses,ADJUSTMENT_REASONS,ASSET_CATEGORIES} from './recovery-workflow-contract.mjs';
+export {DEFECTIVE_STATUSES,ADJUSTMENT_REASONS,ASSET_CATEGORIES};
 import {normalizeSku,partDocumentId} from './part-model.mjs';
 import {createInwardBatch,planFifoIssue,resolvePurchaseLine,planTechnicianDisposition,validateRecoveryPart} from './recovery-stock-model.mjs';
 const ORG='organizations/sri-sakthi-electronics';
@@ -321,16 +323,6 @@ export async function postRecoveryDefectiveIntake(store,actor,input){
    const result={claimId,status,linkedQuantity:before+c.quantity};recordOperation(tx,c,uid,result,stamp);return {...result,replayed:false};
  });
 }
-export const DEFECTIVE_STATUSES=Object.freeze([
- 'Defective Part Received','Pending Verification','Verified / Approved','SR Number Updated','DPR Created',
- 'Pending Packing','Ready for Dispatch','Sent to Company','Company Received','Under Company Inspection',
- 'Warranty Approved','Warranty Rejected','Credit Note Pending','Credit Note Received','Credit Note Verified',
- 'Credit Note Adjusted','Closed'
-]);
-const transitions=new Map(DEFECTIVE_STATUSES.map((status,i)=>[status,
- i===9?[DEFECTIVE_STATUSES[10],DEFECTIVE_STATUSES[11]]:
- i===10?[DEFECTIVE_STATUSES[12]]:i===11?[DEFECTIVE_STATUSES[16]]:
- i===16?[]:[DEFECTIVE_STATUSES[i+1]]]));
 // Strict candidate workflow. Status actions only capture evidence, never post cash.
 // Rejected warranty skips all CN statuses and closes only with recorded disposition.
 export async function advanceRecoveryDefectiveClaim(store,actor,input){
@@ -367,7 +359,7 @@ export async function advanceRecoveryDefectiveClaim(store,actor,input){
    const claim=await tx.get(path('defectiveClaims',c.claimId));
    if(!claim||claim.claimId!==c.claimId)fail('Claim not found');
    if(claim.revision!==c.expectedRevision)fail('Stale claim revision; refresh');
-   if(!transitions.get(claim.status)?.includes(to))fail('Invalid claim status transition');
+   if(!nextClaimStatuses(claim.status).includes(to))fail('Invalid claim status transition');
    if(eventDate<claim.lastStatusDate)fail('Status date precedes previous event');
    const stamp=store.timestamp(),revision=safeInt(claim.revision+1,'new revision');
    const patch={...c.details,status:to,lastStatusDate:eventDate,revision,updatedAt:stamp,updatedBy:uid};
@@ -411,7 +403,7 @@ export function summarizeRecoveryClaims(claims){
 // R42: physical-count adjustment with stale-balance guard and mandatory evidence.
 // Positive corrections use explicit historical rate/date (null if unavailable).
 // Damaged new stock is removed from the identified batch, never from the CN register.
-export const ADJUSTMENT_REASONS=Object.freeze(['Physical Stock Correction','Missing Stock','Damaged Store Stock','Wrong Entry Correction','Opening Stock Correction']);
+
 export async function postRecoveryAdjustment(store,actor,input){
  assertStore(store);
  const sku=normalizeSku(input.sku),partId=partDocumentId(sku),reason=input.reason;
@@ -463,7 +455,7 @@ export async function postRecoveryAdjustment(store,actor,input){
  });
 }
 // R28/R44 company asset inventory, entirely separate from spare-part stock.
-export const ASSET_CATEGORIES=Object.freeze(['Uniform','Tool Kit / Tool Bag','Machine & Meter','Safety Gear','SIM / ID Card']);
+
 const assetKey=code=>'AS_'+key(normalizeSku(code));
 const assetCount=(v,label)=>safeInt(v,label,0,1000000000);
 const usableCondition=v=>{if(!['New','Good','Serviceable'].includes(v))fail('Usable asset condition required');return v;};

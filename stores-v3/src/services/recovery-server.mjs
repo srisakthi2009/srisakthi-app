@@ -32,6 +32,14 @@ const actions=Object.freeze({
 });
 const REPORT_COLLECTIONS=['masters','balances','batches','technicianOutstanding','defectiveClaims','receipts'];
 const ASSET_COLLECTIONS=['assets','assetAssignments','assetEvents'];
+const WORKFLOW_ROWS=Object.freeze({
+ outstanding:['technicianOutstanding',['lineId','slipId','technicianId','sku','quantity','issueDate']],
+ consumption:['technicianReturns',['returnId','technicianId','sku','quantity','returnDate','disposition']],
+ claims:['defectiveClaims',['claimId','oldSku','technicianId','quantity','status','revision','physicalLocation','lastStatusDate','expectedClaimPaise','receivedCreditPaise']],
+ batches:['batches',['batchId','sku','quantity','inwardDate','fixedRatePaise']],
+ adjustments:['adjustments',['adjustmentId','sku','reason','before','physical','delta','countDate','evidence','remarks','actor']],
+ technicians:['technicians',['id','name','active']]
+});
 const IMPORT_COLLECTIONS=['masters','suppliers','technicians','balances','openings','receipts','batches'];
 const identity={masters:'partId',balances:'partId',batches:'batchId',receipts:'receiptId',technicianOutstanding:'lineId',defectiveClaims:'claimId',suppliers:'id',technicians:'id',assetEvents:'eventId',assets:'assetId',assetAssignments:'assignmentId'};
 const asOf=now=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
@@ -112,6 +120,23 @@ export function createRecoveryServer({auth,db,serverTimestamp,Timestamp,now=()=>
   if(typeof action!=='string')fail('Unknown Stores action');
   input=safeInput(action,input);
   if(own(actions,action)){const [post,fields]=actions[action];checkKeys(input,fields);return post(store,actor,input);}
+  if(action==='backupStatus'){
+   checkKeys(input,[]);return store.runTransaction(async tx=>{
+    const uid=await posting.assertRecoveryAdmin(tx,actor,{allowPaused:true}),state=await tx.get(posting.BACKUP_PAUSE_PATH);
+    if(!state||state.paused===false)return {paused:false,owned:false,pauseId:null};
+    if(state.paused!==true||!id(state.pauseId))fail('Invalid backup control state');
+    return {paused:true,owned:state.owner===uid,pauseId:state.owner===uid?state.pauseId:null};
+   });
+  }
+  if(action==='workflowRows'){
+   checkKeys(input,['kind']);if(!own(WORKFLOW_ROWS,input.kind))fail('Unknown workflow view');
+   const [collection,fields]=WORKFLOW_ROWS[input.kind],snapshot=await read(actor,[collection]);
+   let rows=fromRecords(snapshot.records)[collection];
+   if(input.kind==='outstanding'||input.kind==='batches')rows=rows.filter(r=>r.quantity>0);
+   if(input.kind==='consumption')rows=rows.filter(r=>r.disposition==='Used / Consumed');
+   if(input.kind==='technicians')rows=rows.filter(r=>r.active===true);
+   return {rows:rows.map(r=>Object.fromEntries(fields.map(k=>[k,r[k]??null])))};
+  }
   if(action==='backupPause')return pauseChange(actor,input,true);
   if(action==='backupResume')return pauseChange(actor,input,false);
   if(action==='masterLookup'){

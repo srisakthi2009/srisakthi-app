@@ -1,5 +1,6 @@
 import {PRODUCT_GROUPS,AGE_BUCKETS,validateRecoveryPart} from '../services/recovery-stock-model.mjs';
 import {REPORTS} from '../services/recovery-report-model.mjs';
+import {nextClaimStatuses,ADJUSTMENT_REASONS,ASSET_CATEGORIES} from '../services/recovery-workflow-contract.mjs';
 import {normalizeSku} from '../services/part-model.mjs';
 import {newOperationId,rupeesToPaise,amountText} from './recovery-client.mjs';
 const $=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);if(cls)e.className=cls;return e};
@@ -22,7 +23,7 @@ const table=(rows,cols)=>{const wrap=$('div',undefined,'tablewrap'),t=$('table')
 const num=(v,label,min=0,max=1e6)=>{if(!/^\d+$/.test(v))throw Error(label+' must be a whole number');const n=Number(v);if(!Number.isSafeInteger(n)||n<min||n>max)throw Error(label+' outside allowed range');return n};
 const todayISO=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const download=(name,text,type='text/csv;charset=utf-8')=>{const a=$('a'),url=URL.createObjectURL(new Blob([text],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
-const navItems=[['dashboard','Dashboard'],['masters','Part & Other Masters'],['purchase','Purchase / Inward'],['opening','Opening Stock'],['stockOut','Stock OUT'],['reports','Stock & Aging Reports'],['import','CSV Import'],['technicians','Technician'],['defective','Defective & CN'],['assets','Tools & Uniforms'],['backup','Backup & Recovery']];
+const navItems=[['dashboard','Dashboard'],['masters','Part & Other Masters'],['purchase','Purchase / Inward'],['opening','Opening Stock'],['stockOut','Stock OUT'],['reports','Stock & Aging Reports'],['import','CSV Import'],['technicians','Technician'],['defective','Defective & CN'],['adjustment','Stock Adjustment'],['assets','Tools & Uniforms'],['backup','Backup & Recovery']];
 const reportCols=[['sku','Part Code'],['name','Description'],['brand','Brand'],['category','Product Group'],['quantity','Qty'],['stockDate','Date'],['days','Days'],['ageBucket','Aging'],['fixedRatePaise','Rate',amountText],['valuePaise','Value',amountText],['reference','Reference'],['technicianId','Technician']];
 export function mountRecoveryApp(root,client){
  if(!root||!['demo','development'].includes(client?.mode)||typeof client.call!=='function')throw Error('Invalid app configuration');
@@ -43,7 +44,7 @@ export function mountRecoveryApp(root,client){
  async function go(key){
   if(busy)return;if(reviewPending&&!demo&&!confirm('Leave this reviewed entry? If a save was attempted, verify the ledger and operation ID before starting a new entry.'))return;reviewPending=false;active=key;page++;main.replaceChildren();for(const [id,b] of buttons)b.setAttribute('aria-current',id===key?'page':'false');
   try{
-   if(key==='dashboard')await dashboard(page);else if(key==='reports')await reports(page);else if(key==='masters')masters();else if(key==='purchase')purchase();else if(key==='opening')opening();else if(key==='stockOut')stockOut();else if(key==='import')csvImport();else pending(key);
+   if(key==='dashboard')await dashboard(page);else if(key==='reports')await reports(page);else if(key==='masters')masters();else if(key==='purchase')purchase();else if(key==='opening')opening();else if(key==='stockOut')stockOut();else if(key==='import')csvImport();else if(key==='technicians')technicians();else if(key==='defective')defective();else if(key==='adjustment')adjustment();else if(key==='assets')assets();else if(key==='backup')backup();else pending(key);
   }catch(e){main.append($('p',e.message,'error'));}
  }
  function pending(key){title(navItems.find(([k])=>k===key)[1],'Further workflow integration');const p=panel('Interface pending','The server model exists; this screen is not enabled in this increment.');p.classList.add('pending');main.append(p);}
@@ -102,7 +103,7 @@ export function mountRecoveryApp(root,client){
   },'primary');
   const details=$('pre'),post=button('Confirm & save',async()=>{
    if(!payload||demo||busy)return;setBusy(true);post.disabled=true;cancel.disabled=true;message(status,'Saving reviewed entry…');
-   try{const result=await client.call(action,payload);message(status,'Saved · '+(result.replayed?'Existing operation confirmed.':'Server confirmed.')+' Ref: '+payload.operationId,'success');box.hidden=true;payload=null;reviewPending=false;
+   try{const result=await client.call(action,payload);message(status,'Saved · '+(result.replayed?'Existing operation confirmed.':'Server confirmed.')+' Ref: '+payload.operationId+' · '+JSON.stringify(statusResult(result)),'success');box.hidden=true;payload=null;reviewPending=false;
     form.reset();lock(false);reviewBtn.disabled=false;parent.dispatchEvent(new Event('saved'));
    }catch(e){message(status,e.message+' · Outcome may be uncertain. Review server records before changing this entry. Retry uses same operation ID.','error');post.disabled=false;}
    finally{setBusy(false);cancel.disabled=false;}
@@ -168,6 +169,155 @@ export function mountRecoveryApp(root,client){
   },'primary'),confirmBtn);
   if(demo)p.append($('p','Demo validation and template calls are not connected to a server; no upload or posting takes place.','notice'));
  }
+ // Single active workflow tab prevents accidental simultaneous reviews.
+ function workflowTabs(options){
+  const bar=$('div',undefined,'toolbar'),body=$('div');main.append(bar,body);
+  for(const [name,render] of options){const b=button(name,()=>{
+   if(busy)return;if(reviewPending&&!demo&&!confirm('Leave reviewed entry? Verify any attempted save first.'))return;
+   reviewPending=false;body.replaceChildren();for(const x of bar.children)x.setAttribute('aria-pressed',String(x===b));
+   const work=$('div');body.append(work);Promise.resolve().then(()=>render(work)).catch(e=>work.append($('p',e.message,'error')));
+  });bar.append(b);}bar.firstChild.click();
+ }
+ function workflowForm(body,heading,sub){const p=panel(heading,sub),f=$('form');p.append(f);body.append(p);return f;}
+ const qtyField=['Quantity','quantity','number',{min:1,value:1}],noteField=['Remarks','remarks','text',{required:false}];
+ const dateField=(label,name)=>[label,name,'date',{value:todayISO()}];
+ const textField=(label,name)=>[label,name,'text'];
+ const optionalText=(label,name)=>[label,name,'text',{required:false}];
+ const rowsFor=async kind=>(await client.call('workflowRows',{kind})).rows;
+ function chooseRows(f,label,name,rows,key,describe){
+  const x=field(label,name,'select',{values:[['','Select a record'],...rows.map(r=>[r[key],describe(r)])]});f.append(x.l);
+  return {i:x.i,get:()=>{const r=rows.find(r=>r[key]===x.i.value);if(!r)throw Error('Select a current record');return r;}};
+ }
+ const statusResult=(result)=>Object.fromEntries(Object.entries(result).filter(([k])=>k!=='replayed'));
+ function technicians(){
+  title('Technician Issue & Return','General stock only. Customer-replaced defective parts use the separate Defective & CN workflow.');
+  workflowTabs([
+   ['General stock issue',async body=>{
+    const techs=await rowsFor('technicians'),f=workflowForm(body,'Issue to technician','FIFO allocation and custody recorded by server. No customer or call fields.');
+    const tech=chooseRows(f,'Technician','technicianId',techs,'id',r=>r.name+' · '+r.id),i=formBuilder(f,[dateField('Issue date','issueDate'),noteField]);
+    const l=lookup(f),q=field('Quantity','qty','number',{min:1,value:1}),st=feedback(f),out=$('div');let lines=[];
+    l.sku.required=false;q.i.required=false;f.append(q.l,button('Add line',()=>{try{const r=l.require(),quantity=num(q.i.value,'Quantity',1);
+      if(r.available===null||quantity>r.available)throw Error('Insufficient reconciled stock');if(lines.length>=40||lines.some(x=>x.sku===r.part.sku))throw Error('Duplicate part or line limit');
+      lines.push({sku:r.part.sku,name:r.part.name,quantity});draw();l.reset();message(st,'Line added');}catch(e){message(st,e.message,'error');}}),out);
+    function draw(){out.replaceChildren(table(lines,[['sku','Part code'],['name','Description'],['quantity','Qty']]));if(lines.length)out.append(button('Remove last line',()=>{lines.pop();draw()}));}draw();
+    review(f,'technicianIssue',()=>{if(!lines.length)throw Error('Add a part');return {...values(i),technicianId:tech.get().id,lines:lines.map(({sku,quantity})=>({sku,quantity}))};},f);
+    f.addEventListener('saved',()=>{lines=[];draw();l.reset()});
+   }],
+   ['Return / consumption',async body=>{
+    const rows=await rowsFor('outstanding'),f=workflowForm(body,'Return against issue slip','Good / Unused restores original batch. Used / Consumed reduces technician custody only. Defective intake is separate.');
+    const sel=chooseRows(f,'Outstanding issue','lineId',rows,'lineId',r=>r.slipId+' · '+r.technicianId+' · '+r.sku+' · Qty '+r.quantity);
+    const i=formBuilder(f,[['Disposition','disposition','select',{values:['Good / Unused','Used / Consumed']}],qtyField,dateField('Return date','returnDate'),noteField]);
+    review(f,'technicianReturn',()=>{const r=sel.get(),v=values(i),quantity=num(v.quantity,'Quantity',1);if(quantity>r.quantity)throw Error('Exceeds outstanding quantity');return {...v,quantity,sku:r.sku,technicianId:r.technicianId,slipId:r.slipId};},f);
+    f.addEventListener('saved',()=>{sel.i.replaceChildren(new Option('Refresh this tab after posting',''));sel.i.disabled=true;});
+   }],
+   ['Outstanding stock',async body=>{const rows=await rowsFor('outstanding');const p=panel('Technician custody');p.append(table(rows,[['technicianId','Technician'],['slipId','Issue slip'],['sku','Part code'],['quantity','Outstanding'],['issueDate','Issue date']]));body.append(p);}]
+  ]);
+ }
+ const claimEvidence={
+  'Verified / Approved':[textField('Verification reference','verificationReference')],
+  'SR Number Updated':[textField('SR number','srNumber')],
+  'DPR Created':[textField('DPR number','dprNumber'),dateField('DPR date','dprDate')],
+  'Ready for Dispatch':[textField('Box number','boxNumber')],
+  'Sent to Company':[textField('Courier','courier'),textField('AWB','awb')],
+  'Company Received':[textField('Company receipt reference','companyReceiptReference')],
+  'Warranty Approved':[textField('Decision reference','warrantyDecisionReference')],
+  'Warranty Rejected':[textField('Decision reference','warrantyDecisionReference'),textField('Rejection reason','rejectionReason')],
+  'Credit Note Received':[textField('CN number','cnNumber'),dateField('CN date','cnDate'),textField('Actual CN amount (₹)','receivedCreditPaise')],
+  'Credit Note Verified':[textField('CN verification reference','cnVerificationReference')],
+  'Credit Note Adjusted':[textField('CN adjustment reference','cnAdjustmentReference')],
+  'Closed':[['Physical disposition','disposition','select',{values:['company retained','returned to store','returned to technician','documented disposal']}],textField('Disposition reference','dispositionReference')]
+ };
+ function defective(){
+  title('Defective Management & Credit Note','Only customer-replaced OLD parts; no second deduction of good stock. Credit notes are evidence, not cash postings.');
+  workflowTabs([
+   ['Receive old defective part',async body=>{
+    const rows=await rowsFor('consumption'),f=workflowForm(body,'Linked defective intake','Select a previously consumed return. Server checks linked quantity and identifies old part separately.');
+    const sel=chooseRows(f,'Consumed return','consumptionId',rows,'returnId',r=>r.returnId+' · '+r.technicianId+' · '+r.sku+' · Qty '+r.quantity);
+    const l=lookup(f),i=formBuilder(f,[qtyField,dateField('Arrival date','arrivalDate'),textField('Warranty type','warrantyType'),textField('Condition','condition'),textField('Receipt reference','reference'),optionalText('Expected claim (₹)','expectedClaim'),noteField]);
+    review(f,'defectiveIntake',()=>{const r=sel.get(),{expectedClaim,...v}=values(i),quantity=num(v.quantity,'Quantity',1);if(quantity>r.quantity)throw Error('Exceeds consumed quantity');return {...v,quantity,consumptionId:r.returnId,technicianId:r.technicianId,source:'customer-replaced-old-part',oldSku:l.require().part.sku,expectedClaimPaise:rupeesToPaise(expectedClaim,{optional:true})};},f);
+    f.addEventListener('saved',()=>{l.reset();sel.i.replaceChildren(new Option('Refresh this tab after posting',''));sel.i.disabled=true;});
+   }],
+   ['Update claim / CN',async body=>{
+    const rows=await rowsFor('claims'),f=workflowForm(body,'Claim status update','Current revision and permitted next status are loaded from the selected claim.');
+    const sel=chooseRows(f,'Claim','claimId',rows.filter(r=>nextClaimStatuses(r.status).length),'claimId',r=>r.claimId+' · '+r.oldSku+' · '+r.status);
+    const next=field('Next status','to','select',{values:[['','Select claim first']]}),i=formBuilder(f,[dateField('Status date','eventDate'),noteField]),dynamic=$('div');f.append(next.l,dynamic);let evidence={};
+    function draw(){dynamic.replaceChildren();evidence=formBuilder(dynamic,claimEvidence[next.i.value]??[]);}
+    sel.i.addEventListener('change',()=>{const r=rows.find(r=>r.claimId===sel.i.value);next.i.replaceChildren(new Option('Select next status',''),...nextClaimStatuses(r?.status).map(x=>new Option(x,x)));draw();});next.i.addEventListener('change',draw);
+    review(f,'defectiveStatus',()=>{const r=sel.get(),to=next.i.value;if(!nextClaimStatuses(r.status).includes(to))throw Error('Invalid next status');const details=values(evidence);if(to==='Credit Note Received')details.receivedCreditPaise=rupeesToPaise(details.receivedCreditPaise);return {...values(i),claimId:r.claimId,expectedRevision:r.revision,to,details};},f);
+    f.addEventListener('saved',()=>{sel.i.replaceChildren(new Option('Refresh this tab after posting',''));next.i.replaceChildren(new Option('Refresh claim',''));dynamic.replaceChildren();});
+   }],
+   ['Claim register',async body=>{const rows=await rowsFor('claims'),p=panel('Defective claim register');p.append(table(rows,[['claimId','Claim'],['oldSku','Old part'],['quantity','Qty'],['status','Status'],['physicalLocation','Location'],['expectedClaimPaise','Expected CN',amountText],['receivedCreditPaise','Actual CN',amountText]]));body.append(p);}]
+  ]);
+ }
+ function adjustment(){
+  title('Stock Adjustment & Audit','Admin only. Physical count difference, reason and evidence are mandatory; no silent stock changes.');
+  workflowTabs([
+   ['Record adjustment',async body=>{
+    const batches=await rowsFor('batches'),f=workflowForm(body,'Physical stock reconciliation','Positive correction needs historical rate/date if known. For damaged new stock select the affected batch.');
+    const l=lookup(f),i=formBuilder(f,[['Reason','reason','select',{values:ADJUSTMENT_REASONS}],['Physical quantity','physicalQuantity','number',{min:0,value:0}],dateField('Count date','countDate'),textField('Evidence reference','evidence'),textField('Reason details','remarks'),['Historical inward date','inwardDate','date',{required:false}],optionalText('Historical rate (₹)','rate')]);
+    const batch=field('Affected damaged batch','affectedBatchId','select',{required:false,values:[['','Not applicable'],...batches.map(b=>[b.batchId,b.sku+' · '+b.batchId+' · Qty '+b.quantity])]});f.append(batch.l);
+    review(f,'adjustment',()=>{const r=l.require(),v=values(i),physicalQuantity=num(v.physicalQuantity,'Physical quantity',0,1e9),expectedQuantity=r.available;
+      if(expectedQuantity===null||physicalQuantity===expectedQuantity)throw Error('Reconciled balance and non-zero difference required');const out={sku:r.part.sku,reason:v.reason,physicalQuantity,expectedQuantity,countDate:v.countDate,evidence:v.evidence,remarks:v.remarks};
+      if(physicalQuantity>expectedQuantity){if(['Missing Stock','Damaged Store Stock'].includes(v.reason))throw Error('Loss/damage cannot increase stock');out.inwardDate=v.inwardDate||null;out.fixedRatePaise=rupeesToPaise(v.rate,{optional:true});}
+      if(v.reason==='Damaged Store Stock'){const b=batches.find(b=>b.batchId===batch.i.value&&b.sku===r.part.sku);if(!b||b.quantity<expectedQuantity-physicalQuantity)throw Error('Select matching damaged batch with sufficient quantity');out.affectedBatchId=b.batchId;}return out;},f);
+    f.addEventListener('saved',l.reset);
+   }],
+   ['Adjustment history',async body=>{const rows=await rowsFor('adjustments'),p=panel('Adjustment audit history');p.append(table(rows,[['adjustmentId','ID'],['sku','Part Code'],['reason','Reason'],['before','Before'],['physical','Counted'],['delta','Difference'],['evidence','Evidence'],['remarks','Remarks'],['actor','Admin'],['countDate','Date']]));body.append(p);}]
+  ]);
+ }
+ function assets(){
+  title('Tools & Uniforms','Separate company asset register and technician custody. No changes to spare-part balances.');
+  const condition=['Condition','condition','select',{values:['New','Good','Serviceable']}];
+  workflowTabs([
+   ['Register asset',body=>{
+    const f=workflowForm(body,'New tool / uniform'),i=formBuilder(f,[textField('Asset code','code'),textField('Asset name','name'),['Category','category','select',{values:ASSET_CATEGORIES}],optionalText('Serial number','serial'),qtyField,optionalText('Unit value (₹)','value'),optionalText('Deposit per unit (₹)','deposit'),dateField('Registered date','registeredDate'),condition,textField('Reference','reference'),noteField]);
+    review(f,'assetRegister',()=>{const {value,deposit,...v}=values(i),quantity=num(v.quantity,'Quantity',1);if(v.serial&&quantity!==1)throw Error('Serialized asset quantity must be one');return {...v,code:normalizeSku(v.code),serial:v.serial||null,quantity,unitValuePaise:rupeesToPaise(value,{optional:true}),depositPaise:rupeesToPaise(deposit,{optional:true})};},f);
+   }],
+   ['Receive / add units',async body=>{
+    const r=await client.call('assetReport',{}),f=workflowForm(body,'Receive additional units','Same asset code and current registered rate; new valuation needs a distinct code.');
+    const sel=chooseRows(f,'Asset','code',r.assetRows.filter(a=>a.serial===null),'code',a=>a.code+' · '+a.name);
+    const i=formBuilder(f,[qtyField,dateField('Receipt date','eventDate'),condition,textField('Reference','reference'),noteField]);
+    review(f,'assetReceive',()=>{const a=sel.get(),v=values(i);return {...v,code:a.code,quantity:num(v.quantity,'Quantity',1),unitValuePaise:a.unitValuePaise};},f);f.addEventListener('saved',()=>sel.i.replaceChildren(new Option('Refresh tab','')));
+   }],
+   ['Issue asset',async body=>{
+    const r=await client.call('assetReport',{}),techs=await rowsFor('technicians'),f=workflowForm(body,'Issue tool / uniform');
+    const sel=chooseRows(f,'Asset','code',r.assetRows.filter(a=>a.availableQty>0),'code',a=>a.code+' · '+a.name+' · Available '+a.availableQty);
+    const tech=chooseRows(f,'Technician','technicianId',techs,'id',r=>r.name+' · '+r.id),i=formBuilder(f,[qtyField,dateField('Issue date','issueDate'),condition,textField('Reference','reference'),noteField]);
+    review(f,'assetIssue',()=>{const a=sel.get(),v=values(i),quantity=num(v.quantity,'Quantity',1);if(quantity>a.availableQty)throw Error('Exceeds available asset quantity');return {...v,code:a.code,technicianId:tech.get().id,quantity};},f);f.addEventListener('saved',()=>sel.i.replaceChildren(new Option('Refresh tab','')));
+   }],
+   ['Return / damage / loss',async body=>{
+    const r=await client.call('assetReport',{}),f=workflowForm(body,'Return company asset','Damage and loss require remarks; neither increases usable stock.');
+    const sel=chooseRows(f,'Assignment','assignmentId',r.pending,'assignmentId',a=>a.assignmentId+' · '+a.technicianId+' · '+a.code+' · Qty '+a.quantity);
+    const i=formBuilder(f,[qtyField,['Disposition','disposition','select',{values:[['returned','Good returned'],['damaged','Damaged'],['lost','Lost']]}],dateField('Return date','eventDate'),textField('Condition','condition'),textField('Reference','reference'),noteField]);
+    review(f,'assetReturn',()=>{const a=sel.get(),v=values(i),quantity=num(v.quantity,'Quantity',1);if(quantity>a.quantity)throw Error('Exceeds outstanding asset quantity');if(v.disposition!=='returned'&&!v.remarks)throw Error('Reason required for damage/loss');return {...v,assignmentId:a.assignmentId,technicianId:a.technicianId,quantity};},f);f.addEventListener('saved',()=>sel.i.replaceChildren(new Option('Refresh tab','')));
+   }],
+   ['Asset & custody reports',async body=>{
+    const p=panel('Asset register'),tech=field('Technician filter','technicianId','text',{required:false}),search=field('Search','search','text',{required:false}),out=$('div');p.append(tech.l,search.l);body.append(p);let applied=null,rev=0;
+    const exp=button('Export pending CSV',async()=>{if(!applied)return;try{const r=await client.call('assetReport',{filters:applied,csv:true});download('SSE-asset-pending.csv',r.csv);}catch(e){out.append($('p',e.message,'error'));}});exp.disabled=true;
+    async function load(){const seq=++rev;applied=null;exp.disabled=true;out.replaceChildren($('p','Loading…'));try{const filters={technicianId:tech.i.value.trim(),search:search.i.value.trim()},r=await client.call('assetReport',{filters});if(seq!==rev)return;
+      out.replaceChildren($('p','Registered: '+r.summary.registered.quantity+' · Available: '+r.summary.available.quantity+' · Assigned: '+r.summary.assigned.quantity+' · Damaged: '+r.summary.damaged.quantity+' · Lost: '+r.summary.lost.quantity),table(r.assetRows,[['code','Code'],['name','Name'],['category','Group'],['quantity','Total'],['availableQty','Available'],['assignedQty','Assigned'],['damagedQty','Damaged'],['lostQty','Lost']]),$('h3','Outstanding assignments (filtered)'),table(r.pending,[['assignmentId','ID'],['technicianId','Technician'],['code','Code'],['quantity','Qty'],['valuePaise','Value',amountText],['nominalDepositPaise','Nominal deposit',amountText]]),$('h3','Asset activity (all)'),table(r.statement,[['code','Code'],['type','Event'],['date','Date'],['technicianId','Technician'],['quantity','Qty'],['reference','Evidence'],['actor','Admin']]));applied=filters;exp.disabled=false;}catch(e){out.replaceChildren($('p',e.message,'error'));}}
+    for(const x of [tech,search])x.i.addEventListener('input',()=>{rev++;applied=null;exp.disabled=true;out.replaceChildren($('p','Apply filters to refresh.'));});p.append(button('Apply filters',load),exp,out);await load();
+   }]
+  ]);
+ }
+ function backup(){
+  title('Backup & Recovery','Daily manual backup. Pause writes, export, verify saved file, then explicitly resume. No live restore in this candidate.');
+  const p=panel('Backup controls','Keep backup private. Verification checks checksum and internal consistency, not a real database restore.');main.append(p);
+  const stateText=$('p','Checking backup status…'),last=$('p','No verified backup in this session.'),status=feedback(p),file=field('Saved backup JSON','backupFile','file',{required:false});file.i.accept='.json,application/json';
+  let state=null,pauseId=null,exported=null,verified=false;const buttons=[];
+  function sync(){const own=state?.paused===true&&state.owned===true;pause.disabled=demo||!state||state.paused;exp.disabled=demo||!own;resume.disabled=demo||!own;verify.disabled=demo||!file.i.files?.length;stateText.textContent=state?state.paused?(own?'Writes paused by your admin session.':'Writes paused by another admin. Contact owner.'):'Writes available.':'Status unknown. Refresh before taking action.';file.i.disabled=false;refresh.disabled=false;}
+  async function readState(){state=await client.call('backupStatus');if(state.owned)pauseId=state.pauseId;else if(!state.paused)pauseId=null;sync();}
+  async function action(fn){if(busy||demo)return;setBusy(true);for(const b of buttons)b.disabled=true;file.i.disabled=true;try{await fn();}catch(e){message(status,e.message+' · Refresh server status before continuing.','error');state=null;}finally{try{await readState();}catch{state=null;sync();}setBusy(false);sync();}}
+  const refresh=button('Refresh backup status',async()=>{if(busy)return;setBusy(true);for(const b of buttons)b.disabled=true;try{await readState();}catch(e){state=null;message(status,e.message,'error');}finally{setBusy(false);sync();}});
+  const pause=button('Pause development writes',()=>{if(!confirm('Pause inventory writes in DEVELOPMENT for manual backup?'))return;action(async()=>{pauseId=pauseId??newOperationId();await client.call('backupPause',{pauseId,confirmed:true});exported=null;verified=false;message(status,'Pause confirmed. Download backup next.','success');});},'primary');
+  const exp=button('Download backup JSON',()=>action(async()=>{const r=await client.call('backupExport',{pauseId,confirmed:true});exported=r.checksum;verified=false;download('SSE-development-backup-'+r.createdAt.replace(/[:.]/g,'-')+'.json',r.content,'application/json');message(status,'Backup downloaded. Select the saved file and verify checksum.','success');}),'primary');
+  const verify=button('Verify saved backup',()=>action(async()=>{const f=file.i.files?.[0];if(!f||f.size>20*1024*1024)throw Error('Choose a backup JSON within 20 MiB');const r=await client.call('backupVerify',{content:await f.text()});verified=exported!==null&&r.checksum===exported;last.textContent='Verified snapshot: '+r.createdAt+' · '+(verified?'matches this session export':'not matched to this session export');message(status,'Checksum and consistency verified. Real restore is not tested.','success');try{const due=await client.call('backupDue',{lastVerifiedAt:r.createdAt});last.textContent+=' · '+(due.due?'Today’s backup still due (IST).':'Today’s snapshot verified (session only).');}catch{last.textContent+=' · Daily due check unavailable.';}}));
+  const resume=button('Resume development writes',()=>{if(!confirm(verified?'Resume DEVELOPMENT writes after verified export?':'Current export not verified in this session. Resume DEVELOPMENT writes without confirmed backup?'))return;action(async()=>{await client.call('backupResume',{pauseId,confirmed:true});message(status,verified?'Writes resumed after verified export.':'Writes resumed without confirmed backup.','success');});});
+  buttons.push(refresh,pause,exp,verify,resume);file.i.addEventListener('change',sync);p.append(stateText,refresh,pause,exp,file.l,verify,last,resume);
+  if(demo)p.append($('p','Demo mode: backup actions disabled; no database or files are changed.','notice'));
+  readState().catch(e=>{state=null;sync();message(status,e.message,'error');});sync();
+ }
+
  go('dashboard');
  return Object.freeze({navigate:go});
 }

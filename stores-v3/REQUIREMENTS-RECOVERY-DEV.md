@@ -382,3 +382,34 @@ and Firebase SDK integration remain pending.
   SS monogram is a placeholder. Review state not durable across page reload;
   verify server ledger before restarting uncertain postings. No main,
   production, invoice, CRM or paid-service changes.
+
+## Phase 9B2 — Remaining workflow interfaces (27 Dec 2026 IST)
+
+- Phase 9B1 GitHub workflow completed successfully, including mocked desktop/
+  mobile Chromium integration and isolated demo Firestore rules job.
+- Added general-stock technician multi-line issue, linked good/used return and
+  outstanding custody views; customer-replaced old part intake linked to a
+  consumed return; claim register, revision-based lifecycle with dynamic
+  evidence fields, actual vs expected CN amount; physical count adjustment
+  with expected balance, reason, evidence, batch selection and audit history.
+  Asset register, additional units, issue, return/damage/loss, separate asset
+  totals, filtered outstanding report/CSV, and activity statement.
+- Shared browser-safe claim transitions, asset categories and adjustment reasons
+  with server. Allowlisted read-only admin workflow views; no arbitrary
+  collection access, no caller actor. Server retains authoritative validation.
+  Review shows server result identifiers; stale form selections must refresh.
+- Backup controls: owner-scoped pause status (including reload recovery),
+  explicit pause/export/choose-file/verify/resume; session checksum comparison,
+  daily IST due check on verified snapshot, no auto-resume or restore. Explicit
+  unverified resume option to prevent permanent lockout; no persistent reminder.
+- 276 local model/fake-server tests passed, zero failures across eight suites.
+  New browser checks exercise demo return, claim evidence, adjustment,
+  asset return, backup disabled at desktop/mobile widths; actual Chromium
+  unavailable locally, GitHub CI pending. No live development Firebase writes,
+  no deployed endpoint, no production/main/Invoice/CRM changes.
+- Not full release or R01–R48 acceptance. Pending: complete master maintenance,
+  native XLSX, full ledger/history/search/filter/export, inactive old-part
+  lookup, durable operation recovery, persistent backup reminder and isolated
+  real restore, actual login/HTTPS hosting and Android build, actual logo,
+  complete requirement acceptance. Some screens use bounded snapshot selects,
+  not scalable paginated lookup; no production data migration.

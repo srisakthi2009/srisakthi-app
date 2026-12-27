@@ -462,3 +462,77 @@ test('technician master import and zero opening use existing guarded posting',as
  assert.equal((await executeRecoveryImport(f.store,actor,{kind,source,snapshot,expectedDigest,confirmed:true})).status,'completed');
  assert.equal(f.read(p('balances',partId)).quantity,0);
 });
+
+import {BACKUP_COLLECTIONS,createRecoveryBackup,verifyRecoveryBackup,createIsolatedRecoveryTarget,rehearseRecoveryRestore,readIsolatedRecoveryTarget,backupDueToday} from '../src/services/recovery-backup-model.mjs';
+function backupSnapshot(f){
+ const records=Object.fromEntries(BACKUP_COLLECTIONS.map(c=>[c,[]]));
+ for(const [k,v] of f.entries()){if(!k.startsWith(ROOT+'/'))continue;const [c,id]=k.slice(ROOT.length+1).split('/');records[c].push({id,data:v});}
+ return {complete:true,writesPaused:true,scope:ROOT,projectId:'demo-stores-v3',asOf:'2026-12-27',createdAt:'2026-12-27T12:00:00.000Z',records};
+}
+async function backupFixture(){
+ const f=fake();f.delete(p('balances',partId));f.delete(p('balances',partId2));
+ await postRecoveryOpening(f.store,actor,opening());await postRecoveryOpening(f.store,actor,{...opening('OPEN2',0,[]),sku:sku2,source:'new-empty'});
+ await postRecoveryPurchase(f.store,actor,purchase());const i=await postRecoveryTechnicianIssue(f.store,actor,techIssue('TI',3));
+ await postRecoveryTechnicianReturn(f.store,actor,techReturn(i.slipId,'GOOD','Good / Unused',1));
+ const u=await postRecoveryTechnicianReturn(f.store,actor,techReturn(i.slipId,'USED','Used / Consumed',1));
+ const c=await postRecoveryDefectiveIntake(f.store,actor,intake(u.returnId));await progress(f,c.claimId,['Pending Verification','Verified / Approved']);
+ await postRecoveryStockOut(f.store,actor,out('OUT',1));
+ await postRecoveryAdjustment(f.store,actor,{...adjust('AD1',3,4),inwardDate:null,fixedRatePaise:null});
+ await registerRecoveryAsset(f.store,actor,asset());const a=await issueRecoveryAsset(f.store,actor,assetIssue());
+ await returnRecoveryAsset(f.store,actor,assetReturn(a.assignmentId));
+ return f;
+}
+test('backup: complete development fixture with stock, unknown cost, claim, custody and assets verifies',async()=>{
+ const f=await backupFixture(),s=backupSnapshot(f),text=createRecoveryBackup(s),v=verifyRecoveryBackup(text);
+ assert.equal(v.body.counts.balances,2);assert.equal(v.body.summary.good.quantity,5);assert.equal(v.body.summary.good.unknownRateQty,1);assert.equal(v.body.summary.cn.quantity,1);assert.equal(v.body.summary.assets.assigned.quantity,1);
+ assert(!text.includes('/members/'));assert.equal(v.body.records.masters[0].data.sku,sku);
+ const shuffled=structuredClone(s);for(const rows of Object.values(shuffled.records))rows.reverse();
+ assert.equal(createRecoveryBackup(shuffled),text);
+});
+test('backup refuses incomplete, unpaused, production, extraneous and missing collections',async()=>{
+ const s=backupSnapshot(await backupFixture());
+ for(const patch of [{complete:false},{writesPaused:false},{projectId:'srisakthi-stores-prod'},{scope:'organizations/other'}])assert.throws(()=>createRecoveryBackup({...s,...patch}));
+ const missing=structuredClone(s);delete missing.records.assetEvents;assert.throws(()=>createRecoveryBackup(missing),/collection/);
+ const extra=structuredClone(s);extra.records.members=[];assert.throws(()=>createRecoveryBackup(extra),/collection/);
+});
+test('backup rejects credentials, duplicate documents and SDK object values',async()=>{
+ const s=backupSnapshot(await backupFixture());const a=structuredClone(s);a.records.masters[0].data.password='not-real';assert.throws(()=>createRecoveryBackup(a),/Forbidden/);
+ const b=structuredClone(s);b.records.masters.push(b.records.masters[0]);assert.throws(()=>createRecoveryBackup(b),/duplicate/);
+ const c=structuredClone(s);c.records.masters[0].data.updatedAt=new Date();assert.throws(()=>createRecoveryBackup(c),/Unsupported/);
+});
+test('backup rejects tampering and checksum alone cannot repair bad stock or missing history',async()=>{
+ const s=backupSnapshot(await backupFixture()),text=createRecoveryBackup(s),parsed=JSON.parse(text);
+ parsed.records.balances[0].data.quantity+=1;assert.throws(()=>verifyRecoveryBackup(JSON.stringify(parsed)),/Checksum/);
+ const bad=structuredClone(s);bad.records.balances[0].data.quantity+=1;assert.throws(()=>createRecoveryBackup(bad),/balance/i);
+ const missing=structuredClone(s);missing.records.ledger=missing.records.ledger.filter(r=>r.data.type!=='stockOut');assert.throws(()=>createRecoveryBackup(missing),/history|ledger|operation/i);
+ const wrong=structuredClone(s);wrong.records.defectiveLinks[0].data.quantity=2;assert.throws(()=>createRecoveryBackup(wrong),/link quantity/);
+});
+test('backup restore rehearses exact records without external writes and rejects target reuse',async()=>{
+ const f=await backupFixture(),s=backupSnapshot(f),text=createRecoveryBackup(s),v=verifyRecoveryBackup(text),target=createIsolatedRecoveryTarget();
+ assert.throws(()=>rehearseRecoveryRestore(text,{target,confirmed:false,expectedChecksum:v.checksum}),/approval/);
+ assert.throws(()=>rehearseRecoveryRestore(text,{target:{kind:'isolated-memory-rehearsal'},confirmed:true,expectedChecksum:v.checksum}),/isolated/);
+ const r=rehearseRecoveryRestore(text,{target,confirmed:true,expectedChecksum:v.checksum});
+ assert.equal(r.status,'verified-isolated-memory');assert.deepEqual(readIsolatedRecoveryTarget(target),v.body.records);
+ const copy=readIsolatedRecoveryTarget(target);copy.masters.length=0;assert.equal(readIsolatedRecoveryTarget(target).masters.length,2);
+ assert.throws(()=>rehearseRecoveryRestore(text,{target,confirmed:true,expectedChecksum:v.checksum}),/Fresh/);
+ // Rehydrate transaction fake with restored docs and test operation-id replay.
+ const restored=fake();for(const [k] of restored.entries())if(k.startsWith(ROOT+'/'))restored.delete(k);
+ for(const [c,entries] of Object.entries(readIsolatedRecoveryTarget(target)))for(const {id,data} of entries)restored.set(p(c,id),data);
+ const qty=stockQty(restored);assert.equal((await postRecoveryPurchase(restored.store,actor,purchase())).replayed,true);assert.equal(stockQty(restored),qty);
+});
+test('daily backup reminder uses IST date rollover and refuses future time',()=>{
+ assert.equal(backupDueToday(null,'2026-12-27T18:29:00Z'),true);
+ assert.equal(backupDueToday('2026-12-27T17:00:00Z','2026-12-27T18:29:00Z'),false);
+ assert.equal(backupDueToday('2026-12-27T17:00:00Z','2026-12-27T18:30:00Z'),true);
+ assert.throws(()=>backupDueToday('2026-12-28T17:00:00Z','2026-12-27T18:30:00Z'),/future/);
+});
+test('backup refuses missing asset events even when current custody totals still balance',async()=>{
+ const s=backupSnapshot(await backupFixture());s.records.assetEvents=s.records.assetEvents.filter(e=>e.data.type!=='assetReturn');
+ assert.throws(()=>createRecoveryBackup(s),/Asset event history|Assignment event history|Orphan operation/);
+});
+test('backup verifies zero opening history and allows explicitly unreconciled masters',async()=>{
+ const f=fake();f.delete(p('balances',partId));f.delete(p('balances',partId2));
+ await postRecoveryOpening(f.store,actor,{...opening('ZERO',0,[]),source:'new-empty'});
+ const s=backupSnapshot(f),v=verifyRecoveryBackup(createRecoveryBackup(s));assert.equal(v.body.summary.unreconciledCount,1);
+ s.records.ledger=[];assert.throws(()=>createRecoveryBackup(s),/Missing reference: ledger/);
+});

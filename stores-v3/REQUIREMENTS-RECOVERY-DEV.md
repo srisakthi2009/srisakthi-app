@@ -271,3 +271,43 @@ when empty or multiline lines exist.
   all reports, detailed purchase/CN exports and native workbook integration
   remain pending. Exact template fields/units and reject-all preview policy
   are candidate design decisions for acceptance testing.
+
+## Increment 8 — Manual backup / recovery rehearsal candidate (2026-12-27)
+
+R47 offline development candidate only. The format is scoped to the recovery
+namespace and its 21 exact collections, including zero-quantity historical
+batches, audit events and operation replay records. No auth members, CRM,
+invoice module, signing keys or production records are included. JSON schema
+v1, canonical sorted records and field keys, SHA-256 checksum, record counts,
+and stock/aging/CN/asset summary. Strictly bounded 10,000 documents / 20 MiB;
+plain JSON safe integer numbers only, no raw Firestore SDK objects. Known secret
+field names rejected; this is not a general secret detector or encryption.
+Sensitive business data must be stored privately, with independently retained
+checksum/backup copies. No scheduled backup or automatic restore.
+
+- Require consistent complete, paused, explicitly development-scoped snapshot.
+  These flags are a trusted-adapter contract, not actual enforcement of pause,
+  consistent reads, or authenticated export yet. Timestamp encoding preserving
+  seconds/nanoseconds and authentic server-generated backup manifests pending.
+- Verify exact collections, document identities, schema, checksum, manifest,
+  receipt totals, normalized invoice uniqueness, reference and operation
+  provenance, opening and historical sequence, per-batch origin and ledger
+  quantity conservation, technician custody by originating batch, consumption
+  claim linkage/revision history, asset serial/custody and event totals.
+  Compare available/technician/defective/45+ stock, known/unknown values,
+  pending/received CN, and separate asset quantities/values.
+- Restore rehearsal accepts explicit confirmation and reviewed checksum, only
+  a new internal isolated memory target. Clone, recompute and verify the full
+  readback before making it available. Reject target reuse, foreign targets,
+  invalid snapshots and corruption. Tests also rehydrate transaction fake
+  and confirm operation replay does not re-post the purchase.
+- IST daily backup due-date calculation implemented; actual manual download UI,
+  last verified timestamp persistence, admin-authenticated snapshot acquisition,
+  write-pause enforcement, signed manifest/encryption policy, and real isolated
+  Firestore restore (including timestamps, indexes, concurrency and full
+  reconciliation) are not implemented. Checksum does not prove authenticity or
+  completeness; no production restore authorization or procedure executed.
+- Selected local suites: 173 passed, 0 failed (8 additional backup/rehearsal
+  tests). Tests use synthetic data and memory fake, not an SDK or live Firebase.
+  Full schema/finance audit, adversarial/security integration and R01–R48
+  acceptance remain pending. No Production / main / Invoice / CRM change.

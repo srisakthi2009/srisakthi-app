@@ -1,8 +1,25 @@
 // Local synthetic UI browser tests. No Firebase or network except loopback.
 const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs/promises'),path=require('node:path');
+// Independent ZIP DEFLATE fixture writer, for Excel-style compressed workbooks.
+function compressedZip(files,crc32){
+ const zlib=require('node:zlib'),locals=[],directory=[];let offset=0;
+ for(const [name,raw] of files){
+  const n=Buffer.from(name),data=zlib.deflateRawSync(raw),crc=crc32(raw),h=Buffer.alloc(30),c=Buffer.alloc(46);
+  h.writeUInt32LE(0x04034b50,0);h.writeUInt16LE(20,4);h.writeUInt16LE(8,8);h.writeUInt32LE(crc,14);h.writeUInt32LE(data.length,18);h.writeUInt32LE(raw.length,22);h.writeUInt16LE(n.length,26);
+  c.writeUInt32LE(0x02014b50,0);c.writeUInt16LE(20,4);c.writeUInt16LE(20,6);c.writeUInt16LE(8,10);c.writeUInt32LE(crc,16);c.writeUInt32LE(data.length,20);c.writeUInt32LE(raw.length,24);c.writeUInt16LE(n.length,28);c.writeUInt32LE(offset,42);
+  locals.push(h,n,data);directory.push(c,n);offset+=h.length+n.length+data.length;
+ }
+ const d=Buffer.concat(directory),e=Buffer.alloc(22);e.writeUInt32LE(0x06054b50,0);e.writeUInt16LE(files.size,8);e.writeUInt16LE(files.size,10);e.writeUInt32LE(d.length,12);e.writeUInt32LE(offset,16);return Buffer.concat([...locals,d,e]);
+}
 module.exports=async browser=>{
  const root=path.resolve(__dirname,'..');
- const allowed=new Set(['/recovery-app-dev.html','/src/ui/recovery-app.css','/src/ui/recovery-app.mjs','/src/ui/recovery-client.mjs','/src/services/recovery-report-model.mjs','/src/services/recovery-report-demo.mjs','/src/services/part-model.mjs','/src/services/recovery-stock-model.mjs','/src/services/recovery-workflow-contract.mjs','/src/services/recovery-asset-report.mjs','/src/services/recovery-ledger-model.mjs']);
+ const {writeRecoveryXlsx,readRecoveryZip,crc32}=await import('../src/services/recovery-xlsx.mjs');
+ const files=await readRecoveryZip(writeRecoveryXlsx([['sku','quantity'],['000123',2]]));
+ const compressed=compressedZip(files,crc32),sheetPath='xl/worksheets/sheet1.xml',original=Buffer.from(files.get(sheetPath)).toString();
+ files.set(sheetPath,Buffer.from(original.replace('<v>2</v>','<f>1+1</f><v>2</v>')));
+ const formula=compressedZip(files,crc32);
+
+ const allowed=new Set(['/recovery-app-dev.html','/src/ui/recovery-app.css','/src/ui/recovery-app.mjs','/src/ui/recovery-client.mjs','/src/services/recovery-report-model.mjs','/src/services/recovery-report-demo.mjs','/src/services/part-model.mjs','/src/services/recovery-stock-model.mjs','/src/services/recovery-workflow-contract.mjs','/src/services/recovery-asset-report.mjs','/src/services/recovery-ledger-model.mjs','/src/services/recovery-xlsx.mjs','/src/services/part-import-model.mjs']);
  const server=http.createServer(async(req,res)=>{
   if(!allowed.has(req.url)){res.writeHead(404);return res.end();}
   try{const data=await fs.readFile(path.join(root,req.url.slice(1)));res.writeHead(200,{'Content-Type':req.url.endsWith('.html')?'text/html; charset=utf-8':req.url.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8'});res.end(data);}catch{res.writeHead(500);res.end();}
@@ -18,6 +35,19 @@ module.exports=async browser=>{
     await p.getByText('2 matching rows',{exact:true}).waitFor();await p.locator('[name=search]').fill('0001');await p.getByRole('button',{name:'Apply filters'}).click();
     await p.getByText('1 matching rows',{exact:true}).waitFor();
     const dl=p.waitForEvent('download');await p.getByRole('button',{name:'Export filtered CSV'}).click();assert.equal((await dl).suggestedFilename(),'SSE-demo-available45.csv');
+    const xd=p.waitForEvent('download');await p.getByRole('button',{name:'Export filtered Excel'}).click();const xfile=await xd;assert.equal(xfile.suggestedFilename(),'SSE-demo-available45.xlsx');
+    const xbytes=await fs.readFile(await xfile.path());const matrix=await p.evaluate(async raw=>{const {readRecoveryXlsx}=await import('/src/services/recovery-xlsx.mjs');return readRecoveryXlsx(Uint8Array.from(raw));},Array.from(xbytes));
+    const codeCol=matrix[0].indexOf('sku');assert.equal(matrix[1][codeCol],'0001');assert.equal(matrix.length,2);
+    const roundtrip=await p.evaluate(async()=>{const {readRecoveryXlsx,writeRecoveryXlsx}=await import('/src/services/recovery-xlsx.mjs');return readRecoveryXlsx(writeRecoveryXlsx([['sku','qty','name'],['000123',2,'தமிழ் & <Part>'],['000124',1,'literal _x0041_']]));});
+    assert.deepEqual(roundtrip,[['sku','qty','name'],['000123',2,'தமிழ் & <Part>'],['000124',1,'literal _x0041_']]);
+    const parsed=await p.evaluate(async({compressed,formula})=>{
+     const {readRecoveryXlsx}=await import('/src/services/recovery-xlsx.mjs');
+     const rows=await readRecoveryXlsx(Uint8Array.from(compressed));let error='';
+     try{await readRecoveryXlsx(Uint8Array.from(formula))}catch(e){error=e.message}
+     return {rows,error};
+    },{compressed:Array.from(compressed),formula:Array.from(formula)});
+    assert.deepEqual(parsed.rows,[['sku','quantity'],['000123',2]]);assert.match(parsed.error,/Formulas/);
+
     await p.locator('[data-module=purchase]').click();await p.locator('[name=supplierId]').fill('S1');await p.locator('[name=invoiceNo]').fill('INV-1');
     await p.locator('[name=sku]').fill('0001');await p.getByRole('button',{name:'Find Part'}).click();await p.getByText(/Demo drain pump · Haier/).waitFor();
     await p.locator('[name=qty]').fill('2');await p.getByRole('button',{name:'Add line'}).click();
@@ -44,11 +74,21 @@ module.exports=async browser=>{
    await p.evaluate(async()=>{
     const {mountRecoveryApp}=await import('/src/ui/recovery-app.mjs'),{createDemoClient}=await import('/src/ui/recovery-client.mjs');
     const demo=createDemoClient();window.mockCalls=[];
-    mountRecoveryApp(document.querySelector('#app'),{mode:'development',async call(action,input){if(action==='stockOut'){window.mockCalls.push(structuredClone(input));if(window.mockCalls.length===1)throw Error('Mock network failure');return {replayed:true};}return demo.call(action,input);}});
+    mountRecoveryApp(document.querySelector('#app'),{mode:'development',async call(action,input){if(action==='importTemplate')return {csv:'sku,brand,name,category,location,minStock,maxStock,reorderLevel,fixedRatePaise\r\n'};
+     if(action==='importPreview'){window.importSource=structuredClone(input.source);return {ok:true,rowCount:1,errors:[],commands:[{rows:[2],command:{sku:input.source[1][0]}}],digest:'mock-digest'};}
+     if(action==='importExecute'){window.importExecution=structuredClone(input);return {status:'completed',completed:[{}],failed:null,pending:[]};}
+     if(action==='stockOut'){window.mockCalls.push(structuredClone(input));if(window.mockCalls.length===1)throw Error('Mock network failure');return {replayed:true};}return demo.call(action,input);}});
    });
    await p.locator('[data-module=stockOut]').click();await p.locator('[name=sku]').fill('0001');await p.getByRole('button',{name:'Find Part'}).click();await p.getByText(/Demo drain pump · Haier/).waitFor();
    await p.locator('[name=reference]').fill('TEST-REF');await p.getByRole('button',{name:'Review entry'}).click();await p.getByRole('button',{name:'Confirm & save'}).click();
    await p.getByText(/Outcome may be uncertain/).waitFor();await p.getByRole('button',{name:'Confirm & save'}).click();await p.getByText(/Existing operation confirmed/).waitFor();
+   await p.locator('[data-module=import]').click();
+   const td=p.waitForEvent('download');await p.getByRole('button',{name:'Download Excel template'}).click();assert.equal((await td).suggestedFilename(),'SSE-masters-template.xlsx');
+   const buffer=await p.evaluate(async()=>Array.from((await import('/src/services/recovery-xlsx.mjs')).writeRecoveryXlsx([['sku','brand','name','category','location','minStock','maxStock','reorderLevel','fixedRatePaise'],['000123','Haier','Cover','TV','A1',1,3,1,2500]])));
+   await p.locator('[name=file]').setInputFiles({name:'parts.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(buffer)});
+   await p.getByRole('button',{name:'Validate & preview'}).click();await p.getByText(/1 rows valid/).waitFor();
+   const source=await p.evaluate(()=>window.importSource);assert.equal(source[1][0],'000123');assert.equal(source[1][5],1);
+   await p.getByRole('button',{name:'Confirm import'}).click();await p.getByText(/Import status: completed/).waitFor();assert.deepEqual((await p.evaluate(()=>window.importExecution)).source,source);
    const calls=await p.evaluate(()=>window.mockCalls);assert.equal(calls.length,2);assert.deepEqual(calls[0],calls[1]);assert.equal(calls[0].sku,'0001');console.log('PASS mocked development review and stable operation retry');
   }finally{await p.close();}
  }finally{await new Promise(r=>server.close(r));}

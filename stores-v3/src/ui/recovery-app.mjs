@@ -1,3 +1,5 @@
+import {readRecoveryXlsx,writeRecoveryXlsx,reportRecoveryXlsx,XLSX_MIME} from '../services/recovery-xlsx.mjs';
+import {parseCsvRows} from '../services/part-import-model.mjs';
 import {PRODUCT_GROUPS,AGE_BUCKETS,validateRecoveryPart} from '../services/recovery-stock-model.mjs';
 import {LEDGER_TYPES} from '../services/recovery-ledger-model.mjs';
 import {recoveryReportCSV} from '../services/recovery-report-model.mjs';
@@ -25,7 +27,8 @@ const table=(rows,cols)=>{const wrap=$('div',undefined,'tablewrap'),t=$('table')
 const num=(v,label,min=0,max=1e6)=>{if(!/^\d+$/.test(v))throw Error(label+' must be a whole number');const n=Number(v);if(!Number.isSafeInteger(n)||n<min||n>max)throw Error(label+' outside allowed range');return n};
 const todayISO=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const download=(name,text,type='text/csv;charset=utf-8')=>{const a=$('a'),url=URL.createObjectURL(new Blob([text],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
-const navItems=[['dashboard','Dashboard'],['masters','Part & Other Masters'],['masterMaintenance','Master Maintenance'],['purchase','Purchase / Inward'],['opening','Opening Stock'],['stockOut','Stock OUT'],['ledger','Stock Ledger'],['reports','Stock & Aging Reports'],['import','CSV Import'],['technicians','Technician'],['defective','Defective & CN'],['adjustment','Stock Adjustment'],['assets','Tools & Uniforms'],['backup','Backup & Recovery']];
+const excelDownload=(name,rows)=>download(name,reportRecoveryXlsx(rows),XLSX_MIME);
+const navItems=[['dashboard','Dashboard'],['masters','Part & Other Masters'],['masterMaintenance','Master Maintenance'],['purchase','Purchase / Inward'],['opening','Opening Stock'],['stockOut','Stock OUT'],['ledger','Stock Ledger'],['reports','Stock & Aging Reports'],['import','Excel / CSV Import'],['technicians','Technician'],['defective','Defective & CN'],['adjustment','Stock Adjustment'],['assets','Tools & Uniforms'],['backup','Backup & Recovery']];
 const reportCols=[['sku','Part Code'],['name','Description'],['brand','Brand'],['category','Product Group'],['quantity','Qty'],['stockDate','Date'],['days','Days'],['ageBucket','Aging'],['fixedRatePaise','Rate',amountText],['valuePaise','Value',amountText],['reference','Reference'],['technicianId','Technician']];
 export function mountRecoveryApp(root,client){
  if(!root||!['demo','development'].includes(client?.mode)||typeof client.call!=='function')throw Error('Invalid app configuration');
@@ -75,19 +78,19 @@ export function mountRecoveryApp(root,client){
   const brand=field('Brand','brand','text',{required:false,placeholder:'Exact brand'}),group=field('Product group','category','select',{values:[['','All groups'],...PRODUCT_GROUPS],required:false}),tech=field('Technician ID','technicianId','text',{required:false}),age=field('Aging','ageBucket','select',{values:[['','All ages'],...AGE_BUCKETS],required:false});
   f.append(select.l,search.l,brand.l,group.l,tech.l,age.l);p.append(f);const output=$('div');const status=feedback(p);p.append(output);main.append(p);
   const filters=()=>Object.fromEntries([search,brand,group,tech,age].map(x=>[x.i.name,x.i.value.trim()]));
-  let request=0,applied=null;const exportBtn=button('Export filtered CSV',async()=>{
-    if(!applied)return;try{const r=await client.call('stockReport',{...applied,csv:true});download('SSE-'+(demo?'demo-':'dev-')+applied.id+'.csv',r.csv);}catch(e){message(status,e.message,'error');}
-  },'primary');exportBtn.disabled=true;
-  const refresh=async()=>{const n=++request;applied=null;exportBtn.disabled=true;output.replaceChildren();message(status,'Loading report…');const q={id:select.i.value,filters:filters()};reportId=q.id;
+  let request=0,applied=null,loaded=[];const exportBtn=button('Export filtered CSV',()=>{
+    if(!applied)return;try{download('SSE-'+(demo?'demo-':'dev-')+applied.id+'.csv',recoveryReportCSV(loaded));}catch(e){message(status,e.message,'error');}
+  },'primary'), excelBtn=button('Export filtered Excel',()=>{if(!applied)return;try{excelDownload('SSE-'+(demo?'demo-':'dev-')+applied.id+'.xlsx',loaded);}catch(e){message(status,e.message,'error');}});exportBtn.disabled=excelBtn.disabled=true;
+  const refresh=async()=>{const n=++request;applied=null;loaded=[];exportBtn.disabled=excelBtn.disabled=true;output.replaceChildren();message(status,'Loading report…');const q={id:select.i.value,filters:filters()};reportId=q.id;
    try{const r=await client.call('stockReport',q);if(epoch!==page||n!==request)return;let cols=reportCols;
     if(['brand','group'].includes(q.id))cols=[['label','Group'],['quantity','Qty'],['knownValuePaise','Known Value',amountText],['unknownRateQty','Unknown-rate Qty']];
     else if(q.id==='alerts')cols=[['sku','Part Code'],['name','Description'],['brand','Brand'],['category','Group'],['quantity','Available'],['minStock','Min'],['reorderLevel','Reorder'],['stockAlert','Alert']];
     else if(q.id==='pendingCN'||q.id.includes('defective'))cols=[...reportCols,['claimStatus','Status'],['physicalLocation','Location'],['expectedClaimPaise','Expected CN',amountText],['receivedCreditPaise','Received CN',amountText]];
-    output.replaceChildren(table(r.rows,cols));message(status,r.rows.length+' matching rows');applied=q;exportBtn.disabled=!r.rows.length;
+    output.replaceChildren(table(r.rows,cols));message(status,r.rows.length+' matching rows');applied=q;loaded=r.rows;exportBtn.disabled=excelBtn.disabled=!r.rows.length;
    }catch(e){if(epoch===page&&n===request)message(status,e.message,'error');}
   };
-  f.append(button('Apply filters',refresh,'primary'),exportBtn);select.i.addEventListener('change',refresh);
-  for(const x of [search,brand,group,tech,age])x.i.addEventListener('input',()=>{applied=null;exportBtn.disabled=true;request++;message(status,'Filters changed. Apply filters to refresh the results.');output.replaceChildren()});
+  f.append(button('Apply filters',refresh,'primary'),exportBtn,excelBtn);select.i.addEventListener('change',refresh);
+  for(const x of [search,brand,group,tech,age])x.i.addEventListener('input',()=>{applied=null;loaded=[];exportBtn.disabled=excelBtn.disabled=true;request++;message(status,'Filters changed. Apply filters to refresh the results.');output.replaceChildren()});
   await refresh();
  }
  function formBuilder(parent,definitions){const layout=$('div',undefined,'fields'),inputs={};
@@ -145,7 +148,7 @@ export function mountRecoveryApp(root,client){
  }
  function opening(){
   title('Opening Stock','Verified count only. Opening cannot overwrite existing stock.');
-  const p=panel('Opening entry','One initial batch or zero opening in this screen. Split historical batches via CSV import when enabled.');const f=$('form');p.append(f);main.append(p);
+  const p=panel('Opening entry','One initial batch or zero opening in this screen. Split historical batches via Excel / CSV import when enabled.');const f=$('form');p.append(f);main.append(p);
   const l=lookup(f),i=formBuilder(f,[['Opening Source','source','select',{values:[['physical-count','Physical count'],['new-empty','New empty'],['verified-legacy','Verified historical records']]}],['Count Date','countDate','date',{value:todayISO()}],['Counted Quantity','quantity','number',{min:0,value:0}],['Evidence Reference','reference','text'],['Historical Inward Date','inwardDate','date',{required:false}],['Historical Rate (₹)','rate','text',{required:false,help:'Blank means unknown, not zero'}]]);
   const checkbox=$('input');checkbox.type='checkbox';checkbox.required=true;const lab=$('label',undefined,'checkline');lab.append(checkbox,$('span','I verified the real count and evidence'));f.append(lab);
   review(f,'opening',()=>{const r=l.require();if(r.available!==null)throw Error('Opening already initialized');const v=values(i),quantity=num(v.quantity,'Quantity',0,1e6);if(v.source==='new-empty'&&quantity!==0)throw Error('New empty opening must be zero');return {sku:r.part.sku,source:v.source,countDate:v.countDate,quantity,reference:v.reference,verified:checkbox.checked,batches:quantity?[{quantity,inwardDate:v.inwardDate||null,fixedRatePaise:rupeesToPaise(v.rate,{optional:true}),sourceReference:v.reference}]:[]};},f);f.addEventListener('saved',l.reset);
@@ -157,15 +160,19 @@ export function mountRecoveryApp(root,client){
   review(f,'stockOut',()=>{const r=l.require(),v=values(i),quantity=num(v.quantity,'Quantity',1);if(r.available===null||quantity>r.available)throw Error('Insufficient reconciled stock');return {...v,sku:r.part.sku,quantity};},f);f.addEventListener('saved',l.reset);
  }
  function csvImport(){
-  title('CSV Import','Preview, correct errors and confirm only the reviewed file. Native .xlsx reader remains pending.');
-  const p=panel('Import template and validation'),kind=field('Import type','kind','select',{values:[['masters','Part Master'],['suppliers','Supplier Master'],['technicians','Technician Master'],['opening','Opening Stock'],['purchase','Purchase / Inward']]}),file=field('CSV file','file','file');file.i.accept='.csv,text/csv';
-  p.append(kind.l,file.l,$('p','Format part and master IDs as Text in Excel. Keep leading zeros. Maximum 200 rows.','muted'));main.append(p);
+  title('Excel / CSV Import','Preview, correct errors and confirm only the reviewed file.');
+  const p=panel('Import template and validation'),kind=field('Import type','kind','select',{values:[['masters','Part Master'],['suppliers','Supplier Master'],['technicians','Technician Master'],['opening','Opening Stock'],['purchase','Purchase / Inward']]}),file=field('Excel or CSV file','file','file');file.i.accept='.xlsx,.csv,text/csv,'+XLSX_MIME;
+  p.append(kind.l,file.l,$('p','Format identifiers, phone and dates as Text in Excel (YYYY-MM-DD for dates). One visible worksheet, 200 data rows, 2 MB XLSX / 1 MB CSV. No formulas or merged cells. Rates are integer paise.','muted'));main.append(p);
   let staged=null,revision=0;const status=feedback(p),output=$('div');p.append(output);const confirmBtn=button('Confirm import',async()=>{if(!staged||demo||busy)return;setBusy(true);confirmBtn.disabled=true;file.i.disabled=kind.i.disabled=true;try{const r=await client.call('importExecute',{...staged,confirmed:true});message(status,'Import status: '+r.status+' · '+r.completed.length+' completed command(s)',r.status==='completed'?'success':'error');output.append($('pre',JSON.stringify(r,null,2),'review'));staged=null;}catch(e){message(status,e.message+' · Check already committed records before another import.','error');staged=null;}finally{setBusy(false);file.i.disabled=kind.i.disabled=false;}},'primary');confirmBtn.disabled=true;
   function reset(){revision++;staged=null;confirmBtn.disabled=true;output.replaceChildren();message(status,'Select file and run preview.');}
   file.i.addEventListener('change',reset);kind.i.addEventListener('change',reset);
-  p.append(button('Download template',async()=>{try{const r=await client.call('importTemplate',{kind:kind.i.value});download('SSE-'+kind.i.value+'-template.csv',r.csv);}catch(e){message(status,e.message,'error');}}),button('Validate & preview',async()=>{
-   reset();const n=revision;try{if(!file.i.files?.length)throw Error('Choose a CSV file');if(file.i.files[0].size>1000000)throw Error('CSV exceeds 1 MB');
-    const source=await file.i.files[0].text(),k=kind.i.value;const r=await client.call('importPreview',{kind:k,source});if(n!==revision)return;message(status,r.ok?r.rowCount+' rows valid. Review before import.':'Invalid rows; no import permitted.',r.ok?'success':'error');
+  p.append(button('Download CSV template',async()=>{try{const k=kind.i.value,r=await client.call('importTemplate',{kind:k});download('SSE-'+k+'-template.csv',r.csv);}catch(e){message(status,e.message,'error');}}),button('Download Excel template',async()=>{try{const k=kind.i.value,r=await client.call('importTemplate',{kind:k});download('SSE-'+k+'-template.xlsx',writeRecoveryXlsx(parseCsvRows(r.csv),{template:true}),XLSX_MIME);}catch(e){message(status,e.message,'error');}}),button('Validate & preview',async()=>{
+   reset();const n=revision;try{if(!file.i.files?.length)throw Error('Choose an Excel or CSV file');const chosen=file.i.files[0],k=kind.i.value,ext=chosen.name.toLowerCase().split('.').pop();
+    if(!['csv','xlsx'].includes(ext))throw Error('Choose .xlsx or .csv');
+    if(ext==='csv'&&chosen.size>1000000)throw Error('CSV exceeds 1 MB');
+    if(ext==='xlsx'&&chosen.size>2*1024*1024)throw Error('Excel exceeds 2 MB');
+    const source=ext==='xlsx'?await readRecoveryXlsx(await chosen.arrayBuffer()):await chosen.text();
+    if(n!==revision)return;const r=await client.call('importPreview',{kind:k,source});if(n!==revision)return;message(status,r.ok?r.rowCount+' rows valid. Review before import.':'Invalid rows; no import permitted.',r.ok?'success':'error');
     output.replaceChildren(table(r.errors??[],[['row','Row'],['error','Error']]));if(r.ok){output.append($('pre',JSON.stringify(r.commands,null,2),'review'));staged={kind:k,source,expectedDigest:r.digest};confirmBtn.disabled=demo;}
    }catch(e){if(n===revision)message(status,e.message,'error');}
   },'primary'),confirmBtn);
@@ -294,11 +301,16 @@ export function mountRecoveryApp(root,client){
     review(f,'assetReturn',()=>{const a=sel.get(),v=values(i),quantity=num(v.quantity,'Quantity',1);if(quantity>a.quantity)throw Error('Exceeds outstanding asset quantity');if(v.disposition!=='returned'&&!v.remarks)throw Error('Reason required for damage/loss');return {...v,assignmentId:a.assignmentId,technicianId:a.technicianId,quantity};},f);f.addEventListener('saved',()=>sel.i.replaceChildren(new Option('Refresh tab','')));
    }],
    ['Asset & custody reports',async body=>{
-    const p=panel('Asset register'),tech=field('Technician filter','technicianId','text',{required:false}),search=field('Search','search','text',{required:false}),out=$('div');p.append(tech.l,search.l);body.append(p);let applied=null,rev=0;
-    const exp=button('Export pending CSV',async()=>{if(!applied)return;try{const r=await client.call('assetReport',{filters:applied,csv:true});download('SSE-asset-pending.csv',r.csv);}catch(e){out.append($('p',e.message,'error'));}});exp.disabled=true;
-    async function load(){const seq=++rev;applied=null;exp.disabled=true;out.replaceChildren($('p','Loading…'));try{const filters={technicianId:tech.i.value.trim(),search:search.i.value.trim()},r=await client.call('assetReport',{filters});if(seq!==rev)return;
-      out.replaceChildren($('p','Registered: '+r.summary.registered.quantity+' · Available: '+r.summary.available.quantity+' · Assigned: '+r.summary.assigned.quantity+' · Damaged: '+r.summary.damaged.quantity+' · Lost: '+r.summary.lost.quantity),table(r.assetRows,[['code','Code'],['name','Name'],['category','Group'],['quantity','Total'],['availableQty','Available'],['assignedQty','Assigned'],['damagedQty','Damaged'],['lostQty','Lost']]),$('h3','Outstanding assignments (filtered)'),table(r.pending,[['assignmentId','ID'],['technicianId','Technician'],['code','Code'],['quantity','Qty'],['valuePaise','Value',amountText],['nominalDepositPaise','Nominal deposit',amountText]]),$('h3','Asset activity (all)'),table(r.statement,[['code','Code'],['type','Event'],['date','Date'],['technicianId','Technician'],['quantity','Qty'],['reference','Evidence'],['actor','Admin']]));applied=filters;exp.disabled=false;}catch(e){out.replaceChildren($('p',e.message,'error'));}}
-    for(const x of [tech,search])x.i.addEventListener('input',()=>{rev++;applied=null;exp.disabled=true;out.replaceChildren($('p','Apply filters to refresh.'));});p.append(button('Apply filters',load),exp,out);await load();
+    const p=panel('Asset register'),tech=field('Technician filter','technicianId','text',{required:false}),search=field('Search','search','text',{required:false}),out=$('div');p.append(tech.l,search.l);body.append(p);let applied=null,rev=0,loaded=null;
+    const exports=[];
+    for(const [key,label] of [['assetRows','register'],['pending','pending'],['statement','activity']])for(const ext of ['csv','xlsx']){
+     const b=button('Export '+label+' '+(ext==='csv'?'CSV':'Excel'),()=>{if(!applied||!loaded?.[key]?.length)return;try{const name='SSE-asset-'+label+'.'+ext;if(ext==='csv')download(name,recoveryReportCSV(loaded[key]));else excelDownload(name,loaded[key]);}catch(e){out.append($('p',e.message,'error'));}});
+     b.disabled=true;exports.push({key,b});
+    }
+    const disableExports=()=>{for(const {b} of exports)b.disabled=true};
+    async function load(){const seq=++rev;applied=null;loaded=null;disableExports();out.replaceChildren($('p','Loading…'));try{const filters={technicianId:tech.i.value.trim(),search:search.i.value.trim()},r=await client.call('assetReport',{filters});if(seq!==rev)return;
+      out.replaceChildren($('p','Registered: '+r.summary.registered.quantity+' · Available: '+r.summary.available.quantity+' · Assigned: '+r.summary.assigned.quantity+' · Damaged: '+r.summary.damaged.quantity+' · Lost: '+r.summary.lost.quantity),table(r.assetRows,[['code','Code'],['name','Name'],['category','Group'],['quantity','Total'],['availableQty','Available'],['assignedQty','Assigned'],['damagedQty','Damaged'],['lostQty','Lost']]),$('h3','Outstanding assignments (filtered)'),table(r.pending,[['assignmentId','ID'],['technicianId','Technician'],['code','Code'],['quantity','Qty'],['valuePaise','Value',amountText],['nominalDepositPaise','Nominal deposit',amountText]]),$('h3','Asset activity (all)'),table(r.statement,[['code','Code'],['type','Event'],['date','Date'],['technicianId','Technician'],['quantity','Qty'],['reference','Evidence'],['actor','Admin']]));applied=filters;loaded=r;for(const {key,b} of exports)b.disabled=!r[key].length;}catch(e){out.replaceChildren($('p',e.message,'error'));}}
+    for(const x of [tech,search])x.i.addEventListener('input',()=>{rev++;applied=null;loaded=null;disableExports();out.replaceChildren($('p','Apply filters to refresh.'));});p.append(button('Apply filters',load),...exports.map(x=>x.b),out);await load();
    }]
   ]);
  }
@@ -349,13 +361,13 @@ export function mountRecoveryApp(root,client){
   const p=panel('Search transactions'),f=$('div',undefined,'toolbar'),out=$('div'),status=feedback(p);main.append(p);p.append(f,out);
   const defs=[['Search code / reference','search','text',{required:false}],['Movement type','type','select',{required:false,values:[['','All movements'],...LEDGER_TYPES]}],['From','from','date',{required:false}],['To','to','date',{required:false}],['Brand','brand','text',{required:false}],['Product group','category','select',{required:false,values:[['','All groups'],...PRODUCT_GROUPS]}],['Technician ID','technicianId','text',{required:false}],['Supplier ID','supplierId','text',{required:false}]];
   const inputs={};for(const [label,name,type,opts] of defs){const x=field(label,name,type,opts);f.append(x.l);inputs[name]=x.i;}let rev=0,applied=null,loaded=[];
-  const exp=button('Export ledger CSV',()=>{if(!applied||!loaded.length)return;download('SSE-'+(demo?'demo-':'dev-')+'ledger.csv',recoveryReportCSV(loaded));});exp.disabled=true;
-  async function refresh(){const seq=++rev;applied=null;exp.disabled=true;out.replaceChildren();message(status,'Loading…');try{const filters=values(inputs),r=await client.call('ledgerReport',{filters});if(seq!==rev)return;loaded=r.rows;applied=filters;exp.disabled=!loaded.length;
+  const exp=button('Export ledger CSV',()=>{if(!applied||!loaded.length)return;download('SSE-'+(demo?'demo-':'dev-')+'ledger.csv',recoveryReportCSV(loaded));});const xls=button('Export ledger Excel',()=>{if(!applied||!loaded.length)return;try{excelDownload('SSE-'+(demo?'demo-':'dev-')+'ledger.xlsx',loaded);}catch(e){message(status,e.message,'error');}});exp.disabled=xls.disabled=true;
+  async function refresh(){const seq=++rev;applied=null;exp.disabled=xls.disabled=true;out.replaceChildren();message(status,'Loading…');try{const filters=values(inputs),r=await client.call('ledgerReport',{filters});if(seq!==rev)return;loaded=r.rows;applied=filters;exp.disabled=xls.disabled=!loaded.length;
     message(status,loaded.length+' matching transactions. Export uses these exact loaded rows.');
     out.replaceChildren(table(loaded,[['businessDate','Date'],['type','Movement'],['sku','Part Code'],['currentDescription','Current description'],['currentBrand','Current brand'],['currentGroup','Current group'],['reference','Reference'],['invoiceDate','Invoice date'],['supplierId','Supplier'],['technicianId','Technician'],['disposition','Disposition'],['quantity','Movement qty'],['storeIn','Store IN'],['storeOut','Store OUT'],['beforeQty','Before'],['afterQty','After'],['knownValuePaise','Historical known value',amountText],['unknownRateQty','Unknown-rate qty'],['reason','Reason'],['remarks','Remarks'],['actor','Admin'],['operationId','Operation ID']]));
   }catch(e){if(seq===rev)message(status,e.message,'error');}}
-  for(const i of Object.values(inputs))i.addEventListener('input',()=>{rev++;applied=null;loaded=[];exp.disabled=true;out.replaceChildren();message(status,'Apply filters to refresh.');});
-  f.append(button('Apply filters',refresh,'primary'),exp);refresh();
+  for(const i of Object.values(inputs))i.addEventListener('input',()=>{rev++;applied=null;loaded=[];exp.disabled=xls.disabled=true;out.replaceChildren();message(status,'Apply filters to refresh.');});
+  f.append(button('Apply filters',refresh,'primary'),exp,xls);refresh();
  }
 
  go('dashboard');

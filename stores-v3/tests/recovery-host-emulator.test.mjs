@@ -15,6 +15,7 @@ const {createRecoveryServer}=await import('../src/services/recovery-server.mjs')
 const {ROOT}=await import('../src/services/recovery-posting.mjs');
 const {partDocumentId}=await import('../src/services/part-model.mjs');
 const {rehearseEmulatorRestore}=await import('../src/server/recovery-emulator-restore.mjs');
+const {exerciseRecoveryRequirements}=await import('./recovery-emulator-functional.mjs');
 test('actual emulator password token, admin membership, posting transaction, backup and denial',async()=>{
  const app=adminInit({projectId:config.projectId},'recovery-actual-emulator'),db=adminDb(app),auth=adminAuth(app);
  const browser=initializeApp({apiKey:'demo-emulator-key',projectId:config.projectId,authDomain:'demo-stores-v3.firebaseapp.com'},'recovery-actual-client');
@@ -53,6 +54,7 @@ test('actual emulator password token, admin membership, posting transaction, bac
   assert.equal(old.data.quantity,0);assert.equal(recent.data.quantity,1);
   assert.equal((await run('backupExport',{pauseId:'EM_PAUSE',confirmed:true})).checksum,backup.checksum,'Source snapshot must remain unchanged');
   await run('backupResume',{pauseId:'EM_PAUSE',confirmed:true});
+  await exerciseRecoveryRequirements({config,db,auth,user,Timestamp,FieldValue,member});
   await member.update({active:false});await assert.rejects(run('sessionCheck'),/Active admin/);
   await signOut(clientAuth);
  }finally{await terminate(clientDb);await deleteApp(browser);await adminDelete(app);}

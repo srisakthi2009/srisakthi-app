@@ -95,3 +95,42 @@ test('admin cannot write stock or promote members',async()=>{
  await assertFails(setDoc(doc(db,'organizations',ORG,'stockBalances','P_HA%2F000258'),{availableQty:999}));
  await assertFails(setDoc(doc(db,'organizations',ORG,'members','unknown'),{role:'admin',active:true}));
 });
+
+// Run last, in the existing local emulator only. Restore the original rules afterwards.
+// This checks the isolated candidate, not a deployed rule set.
+test('recovery schema admits admin reads but denies every client-side write',async()=>{
+ const recoveryRules=readFileSync(new URL('../firebase/firestore.recovery-candidate.rules',import.meta.url),'utf8');
+ let recoveryEnv;
+ try{
+  recoveryEnv=await initializeTestEnvironment({projectId:PROJECT,firestore:{host,port,rules:recoveryRules}});
+  const root=['organizations',ORG,'recoveryV1','core'];
+  const kinds=['masters','suppliers','balances','batches','receipts','ledger','operations'];
+  await recoveryEnv.withSecurityRulesDisabled(async ctx=>{
+   for(const kind of kinds)await setDoc(doc(ctx.firestore(),...root,kind,'sample'),{synthetic:true});
+  });
+  const admin=recoveryEnv.authenticatedContext(adminId,{firebase:{sign_in_provider:'password'}}).firestore();
+  for(const kind of kinds){
+   const ref=doc(admin,...root,kind,'sample');
+   await assertSucceeds(getDoc(ref));
+   await assertSucceeds(getDocs(query(collection(admin,...root,kind),limit(10))));
+   await assertFails(getDocs(collection(admin,...root,kind)));
+   await assertFails(setDoc(doc(admin,...root,kind,'new'),{synthetic:true}));
+   await assertFails(updateDoc(ref,{synthetic:false}));await assertFails(deleteDoc(ref));
+  }
+  for(const db of [
+   recoveryEnv.unauthenticatedContext().firestore(),
+   recoveryEnv.authenticatedContext('viewer',{firebase:{sign_in_provider:'password'}}).firestore(),
+   recoveryEnv.authenticatedContext('inactive',{firebase:{sign_in_provider:'password'}}).firestore(),
+   recoveryEnv.authenticatedContext(adminId,{firebase:{sign_in_provider:'google.com'}}).firestore()
+  ]){
+   await assertFails(getDoc(doc(db,...root,'balances','sample')));
+   await assertFails(setDoc(doc(db,...root,'balances','new'),{quantity:100}));
+  }
+  await assertFails(getDoc(doc(admin,'organizations','other-org','recoveryV1','core','balances','sample')));
+  await assertFails(getDoc(doc(admin,...root,'unknown','sample')));
+ }finally{
+  if(recoveryEnv)await recoveryEnv.cleanup();
+  const restored=await initializeTestEnvironment({projectId:PROJECT,firestore:{host,port,rules}});
+  await restored.cleanup();
+ }
+});

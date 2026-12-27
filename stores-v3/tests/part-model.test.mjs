@@ -23,3 +23,5 @@ test('document key contains no slash for all printable ASCII inputs', () => { co
 
 // Include requirements-recovery foundation in existing development test workflow.
 import './recovery-stock-model.test.mjs';
+
+import './recovery-posting.test.mjs';

@@ -50,3 +50,40 @@ integration, security and user acceptance tests.
   before enabling a paid service. Never weaken deployed rules for convenience.
 - No new full release, APK or production deployment is authorized by this increment.
 - Run node --test tests/part-model.test.mjs for baseline part and new recovery tests.
+
+## Increment 2 — purchase/stock persistence candidate (2026-12-27)
+
+Trusted server transaction service added under src/services/recovery-posting.mjs.
+Isolated data path: organizations/sri-sakthi-electronics/recoveryV1/core.
+Collections: masters, suppliers, balances, batches, receipts, ledger, operations.
+Existing data is untouched. Each SKU must have an explicitly reconciled balance
+before new postings; the migration/opening-balance workflow is pending.
+
+- Multi-line purchase captures master autofill, invoice/order/remarks and actual
+  tax if known, fixed-rate snapshots, receipt, batch, balance and immutable ledger
+  in one atomic transaction. Retry operation ID is bound to actor and command;
+  supplier + normalized invoice number prevents duplicate posting.
+- Stock OUT checks matching active master, full active batch total, then FIFO by
+  original inward date, posting sequence and ID. It records one ledger event
+  and updates the source batch quantities and balance. Insufficient stock, missing
+  reconciliation and unknown chronology are refused.
+- Standalone recovery-candidate rules only permit bounded admin reads; all client
+  writes denied. Existing active rules and Firebase configuration are unchanged.
+  The existing dev emulator workflow includes a candidate authorization test;
+  this standalone file must NEVER replace existing production rules.
+- Local tests use an atomic serial in-memory transaction fake, not real Firebase;
+  actual server SDK transaction/concurrency and emulator integration still required.
+  Trusted endpoint must verify ID token and derive actor UID/provider itself.
+  No endpoint or server deployment has been enabled; billing approval would be
+  required before enabling paid services. The candidate Admin SDK adapter
+  refuses absent/mismatched project identity, and needs emulator verification.
+- Temporary safety bounds: 40 distinct purchase lines and 200 active batches per
+  SKU for one stock OUT. No partial FIFO posting on overflow. Future scaling
+  must verify bounded allocation and concurrency; no silent truncation.
+  Supplier invoice uniqueness currently spans all dates (review fiscal-year
+  reuse before rollout). Batch query may need a composite index for partId and
+  quantity; add/test index in isolated environment before deployment.
+- Pending: server SDK integration, authenticated invocation, migration validation,
+  master/supplier audited administration, stock adjustment, technician/defective
+  integration and all UI/production acceptance. This is a candidate, NOT a live
+  feature or completed Phase 2.

@@ -1,0 +1,25 @@
+// ISOLATED EMULATOR CANDIDATE ONLY. Not a replacement for current deployed rules.
+// Trusted server write boundary: no authenticated client (including admin) may write.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function memberIsAdmin() {
+      let member = /databases/$(database)/documents/organizations/sri-sakthi-electronics/members/$(request.auth.uid);
+      return exists(member) && get(member).data.active == true && get(member).data.role == 'admin';
+    }
+    function activeAdmin() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'password' && memberIsAdmin();
+    }
+    match /organizations/sri-sakthi-electronics/recoveryV1/core/{kind}/{recordId} {
+      function visibleCollection() {
+        return kind in ['masters','suppliers','balances','batches','receipts','ledger','operations'];
+      }
+      allow get: if activeAdmin() && visibleCollection();
+      allow list: if activeAdmin() && visibleCollection() && request.query.limit <= 100;
+      allow write: if false;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

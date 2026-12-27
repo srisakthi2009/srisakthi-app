@@ -284,6 +284,7 @@
                     placeholder="e.g. 9876543210"
                     class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-bold tracking-wider focus:border-[#0F1E4A] focus:outline-none"
                   />
+                  <div hidden id="mobile-history" aria-live="polite" class="mt-2 text-xs text-slate-700 bg-slate-50 rounded-lg p-2" style="overflow-wrap:anywhere"></div>
                 </div>
 
                 <div class="sm:col-span-2">
@@ -425,6 +426,7 @@
                     </tr>
                   </tfoot>
                 </table>
+              <div class="px-3 py-2 text-xs font-semibold text-slate-800" style="break-inside:avoid">Amount in words: <span id="form-words">Zero Rupees Only</span></div>
               </div>
             </div>
 
@@ -642,6 +644,7 @@
                 </tr>
               </tfoot>
             </table>
+              <div class="px-3 py-2 text-xs font-semibold text-slate-800" style="break-inside:avoid">Amount in words: <span id="prev-words">Zero Rupees Only</span></div>
           </div>
 
           <div id="prev-remarks-box" class="mb-5 border border-slate-300 bg-slate-50 rounded-lg px-3.5 py-2 text-xs sm:text-sm">
@@ -1166,6 +1169,7 @@
       watch(counterRef(),s=>{sequence=s.data()?.n || 0;updateInvoiceNumberFields();});
       watch(admin ? bills : query(bills,where("attendedBy","==",currentUserRole)),s=>{
         allInvoices=mergeInvoicesList([],s.docs.map(d=>d.data()));
+        refreshMobileHistory();
         refreshActiveViews();
         if(admin) renderActivity();
       });
@@ -1639,6 +1643,7 @@
 
     $("field-cust-mobile").addEventListener("input", (e) => {
       e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10);
+      mobileChanged();
     });
 
     document.querySelectorAll(".charge-input").forEach(input => {
@@ -1648,12 +1653,64 @@
       });
     });
 
+function inWords(p){
+ if(!Number.isSafeInteger(p)||p<0)return 'Check the amounts'
+ const low='Zero One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen Fourteen Fifteen Sixteen Seventeen Eighteen Nineteen'.split(' ')
+ function say(n){
+ if(n<20)return low[n]
+ if(n<100)return ['','','Twenty','Thirty','Forty','Fifty','Sixty','Seventy','Eighty','Ninety'][Math.floor(n/10)]+(n%10?' '+low[n%10]:'')
+ for(const [v,t] of [[10000000,'Crore'],[100000,'Lakh'],[1000,'Thousand'],[100,'Hundred']])if(n>=v)return say(Math.floor(n/v))+' '+t+(n%v?' '+say(n%v):'')
+ }
+ let r=Math.floor(p/100),a=p%100
+ return say(r)+(r===1?' Rupee':' Rupees')+(a?' and '+say(a)+(a===1?' Paisa':' Paise'):'')+' Only'
+}
+
+    function refreshMobileHistory(){
+      const box=$("mobile-history"), mobile=$("field-cust-mobile").value;
+      const expanded=box.querySelector("details")?.open && box.dataset.mobile===mobile;
+      box.replaceChildren(); box.hidden=true; box.dataset.mobile=mobile;
+      if(!currentUserRole || !/^[0-9]{10}$/.test(mobile))return;
+      const matches=allInvoices.filter(i=>!i.cancelled && (currentUserRole==="ADMIN"||i.attendedBy===currentUserRole) && String(i.mobile)===mobile);
+      box.hidden=false;
+      if(!matches.length){ box.textContent="No previous bills found in your records."; return; }
+      const details=document.createElement("details"), title=document.createElement("summary");
+      title.textContent="Service history ("+matches.length+") • "+matches[0].customerName;
+      title.className="cursor-pointer font-bold text-blue-900";
+      details.open=!!expanded; details.append(title);
+      const rows=document.createElement("div");
+      rows.style.maxHeight="225px";rows.style.overflowY="auto";
+      for(const i of matches){
+        const row=document.createElement("div"), info=document.createElement("div"), use=document.createElement("button");
+        row.className="py-2 border-t border-slate-200 mt-2";
+        info.textContent=["#"+i.invoiceNo,i.displayDate,i.customerName,i.address,i.brand,i.product,i.remarks,"₹"+formatINR(i.grandTotal),i.paymentStatus].filter(Boolean).join(" · ");
+        use.type="button";use.textContent="Use name & address";use.className="mt-1 font-bold text-blue-700";
+        use.onclick=()=>{
+          if($("field-cust-mobile").value!==mobile)return;
+          const n=$("field-cust-name"),a=$("field-cust-address");
+          if(((n.value&&n.value!==i.customerName)||(a.value&&a.value!==i.address))&&!confirm("Replace the entered name and address?"))return;
+          n.value=i.customerName||"";a.value=i.address||"";
+          n.dataset.filled=n.value;a.dataset.filled=a.value;
+          details.open=false;
+        };
+        row.append(info,use);rows.append(row);
+      }
+      details.append(rows);box.append(details);
+    }
+    function mobileChanged(){
+      for(const key of ["field-cust-name","field-cust-address"]){
+        const el=$(key);
+        if(el.dataset.filled===el.value)el.value="";
+        delete el.dataset.filled;
+      }
+      refreshMobileHistory();
+    }
     function recalculateGrandTotal() {
       let total = 0;
       document.querySelectorAll(".charge-input").forEach(inp => {
         total += parseInt(inp.value || "0", 10);
       });
       $("form-grand-total").textContent = `₹${formatINR(total)}`;
+        $("form-words").textContent=inWords(Math.round(total*100));
       return total;
     }
 
@@ -1745,6 +1802,7 @@
 
         $("field-cust-name").value = "";
         $("field-cust-mobile").value = "";
+        mobileChanged();
         $("field-cust-address").value = "";
         $("field-product").value = "";
         $("field-brand").value = "";
@@ -1791,13 +1849,10 @@
       $("prev-amt-accessories").textContent = formatINR(c.accessories || 0);
       $("prev-amt-others").textContent = formatINR(c.others || 0);
       $("prev-grand-total").textContent = formatINR(inv.grandTotal || 0);
+        $("prev-words").textContent=inWords(Math.round((inv.grandTotal||0)*100));
 
-      if (inv.remarks) {
-        $("prev-remarks-box").classList.remove("hidden");
-        $("prev-remarks-text").textContent = inv.remarks;
-      } else {
-        $("prev-remarks-box").classList.add("hidden");
-      }
+      $("prev-remarks-box").classList.remove("hidden");
+      $("prev-remarks-text").textContent = inv.remarks || "____________________________";
 
       finance.lock();
       ["view-finance", "view-create-invoice", "view-my-invoices", "view-admin-dashboard", "view-pin-settings"].forEach(v =>

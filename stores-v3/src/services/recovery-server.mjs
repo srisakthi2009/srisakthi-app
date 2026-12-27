@@ -1,0 +1,185 @@
+// Development-only trusted server integration candidate. NOT a browser module.
+// Factory inputs are deployment configuration, never request body values.
+// No server listener, hosting, live Firebase access or production restore.
+import * as posting from './recovery-posting.mjs';
+import {buildRecoveryReport,selectRecoveryReport,recoveryReportCSV} from './recovery-report-model.mjs';
+import {buildRecoveryAssetReport,filterRecoveryAssetRows} from './recovery-asset-report.mjs';
+import {previewRecoveryImport,executeRecoveryImport,recoveryImportTemplate} from './recovery-import-model.mjs';
+import {BACKUP_COLLECTIONS,createRecoveryBackup,verifyRecoveryBackup,backupDueToday} from './recovery-backup-model.mjs';
+const DEV='srisakthi-stores-dev';
+const MAX_ROWS=10000,MAX_BODY=21*1024*1024;
+const fail=m=>{throw Error(m)};
+const own=(o,k)=>Object.hasOwn(o,k);
+const plain=o=>o!==null&&typeof o==='object'&&(Object.getPrototypeOf(o)===Object.prototype||Object.getPrototypeOf(o)===null);
+const exact=(o,keys)=>plain(o)&&Object.keys(o).every(k=>keys.includes(k));
+const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
+const actions=Object.freeze({
+ masterCreate:[posting.postRecoveryMasterCreate,['operationId','kind','record']],
+ opening:[posting.postRecoveryOpening,['operationId','sku','quantity','countDate','source','reference','batches','verified']],
+ purchase:[posting.postRecoveryPurchase,['operationId','supplierId','invoiceNo','invoiceDate','inwardDate','orderType','taxPaise','remarks','lines','reviewedLines']],
+ stockOut:[posting.postRecoveryStockOut,['operationId','sku','quantity','issueDate','reference','remarks']],
+ technicianIssue:[posting.postRecoveryTechnicianIssue,['operationId','technicianId','issueDate','lines','reference','remarks']],
+ technicianReturn:[posting.postRecoveryTechnicianReturn,['operationId','sku','technicianId','slipId','disposition','quantity','returnDate','remarks']],
+ defectiveIntake:[posting.postRecoveryDefectiveIntake,['operationId','consumptionId','technicianId','source','oldSku','quantity','arrivalDate','warrantyType','condition','reference','expectedClaimPaise','remarks']],
+ defectiveStatus:[posting.advanceRecoveryDefectiveClaim,['operationId','claimId','expectedRevision','to','eventDate','remarks','details']],
+ adjustment:[posting.postRecoveryAdjustment,['operationId','sku','reason','expectedQuantity','physicalQuantity','countDate','evidence','remarks','inwardDate','fixedRatePaise','affectedBatchId']],
+ assetRegister:[posting.registerRecoveryAsset,['operationId','code','name','category','serial','quantity','unitValuePaise','depositPaise','registeredDate','condition','reference','remarks']],
+ assetReceive:[posting.receiveRecoveryAssetUnits,['operationId','code','quantity','eventDate','unitValuePaise','condition','reference','remarks']],
+ assetIssue:[posting.issueRecoveryAsset,['operationId','code','technicianId','quantity','issueDate','condition','reference','remarks']],
+ assetReturn:[posting.returnRecoveryAsset,['operationId','assignmentId','technicianId','quantity','disposition','eventDate','condition','reference','remarks']]
+});
+const REPORT_COLLECTIONS=['masters','balances','batches','technicianOutstanding','defectiveClaims','receipts'];
+const ASSET_COLLECTIONS=['assets','assetAssignments','assetEvents'];
+const IMPORT_COLLECTIONS=['masters','suppliers','technicians','balances','openings','receipts','batches'];
+const identity={masters:'partId',balances:'partId',batches:'batchId',receipts:'receiptId',technicianOutstanding:'lineId',defectiveClaims:'claimId',suppliers:'id',technicians:'id',assetEvents:'eventId',assets:'assetId',assetAssignments:'assignmentId'};
+const asOf=now=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+function fromRecords(records){
+ return Object.fromEntries(Object.entries(records).map(([kind,list])=>[kind,list.map(({id,data})=>{
+   const key=identity[kind];if(key&&own(data,key)&&data[key]!==id)fail('Document identity mismatch');
+   return {...data,...(key?{[key]:id}:{})};
+ })]));
+}
+// Preserve SDK Timestamp seconds+nanos without converting to milliseconds.
+// Reserved tag rejected in ordinary maps to avoid ambiguity on restore.
+function encodeValue(v,Timestamp,depth=0){
+ if(depth>24)fail('Snapshot nesting limit');
+ if(v instanceof Timestamp){
+  if(!Number.isSafeInteger(v.seconds)||!Number.isInteger(v.nanoseconds)||v.nanoseconds<0||v.nanoseconds>=1e9)fail('Invalid timestamp');
+  return {$sseTimestamp:[v.seconds,v.nanoseconds]};
+ }
+ if(v===null||typeof v==='string'||typeof v==='boolean'||Number.isSafeInteger(v))return v;
+ if(Array.isArray(v))return v.map(x=>encodeValue(x,Timestamp,depth+1));
+ if(!plain(v)||own(v,'$sseTimestamp')||Object.keys(v).some(k=>['__proto__','constructor','prototype'].includes(k)))fail('Unsupported snapshot value');
+ return Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encodeValue(x,Timestamp,depth+1)]));
+}
+function safeInput(action,input){
+ if(!plain(input))fail('Invalid request payload');
+ const str=JSON.stringify(input);
+ if(typeof str!=='string'||Buffer.byteLength(str,'utf8')>MAX_BODY)fail('Request exceeds limit');
+ if(action!=='backupVerify'&&Buffer.byteLength(str,'utf8')>2*1024*1024)fail('Request exceeds limit');
+ return input;
+}
+function checkKeys(input,keys){if(!exact(input,keys))fail('Unexpected request fields');}
+function filters(v,keys){if(v===undefined)return {};checkKeys(v,keys);for(const x of Object.values(v))if(typeof x!=='string'||x.length>160)fail('Invalid report filter');return v;}
+export function createRecoveryServer({auth,db,serverTimestamp,Timestamp,now=()=>new Date()}){
+ if(auth?.app?.options?.projectId!==DEV||db?.projectId!==DEV||typeof auth.verifyIdToken!=='function'||typeof Timestamp!=='function'||typeof now!=='function')fail('Development Firebase configuration required');
+ const store=posting.createRecoveryAdminStore({db,projectId:DEV,serverTimestamp});
+ async function actorFor(authorization){
+  if(typeof authorization!=='string'||authorization.length>16384||!/^Bearer [A-Za-z0-9._-]+$/.test(authorization))fail('Authentication required');
+  let decoded;try{decoded=await auth.verifyIdToken(authorization.slice(7),true);}catch{fail('Authentication failed');}
+  if(!id(decoded?.uid)||decoded.sub!==decoded.uid||decoded.aud!==DEV||decoded.iss!=='https://securetoken.google.com/'+DEV||decoded.firebase?.sign_in_provider!=='password')fail('Development password admin required');
+  return Object.freeze({uid:decoded.uid,provider:'password'});
+ }
+ async function read(actor,kinds,{backup=false,pauseId}={}){
+  // Single transaction: membership check + bounded collection queries, no snapshot
+  // or project identity accepted from the client. No stale pagination.
+  const timestamp=now();if(!(timestamp instanceof Date)||!Number.isFinite(+timestamp))fail('Invalid server time');
+  return store.runTransaction(async tx=>{
+   await posting.assertRecoveryAdmin(tx,actor,{allowPaused:true});
+   const pause=await tx.get(posting.BACKUP_PAUSE_PATH);
+   if(backup&&(pause?.paused!==true||pause.owner!==actor.uid||pause.pauseId!==pauseId))fail('Matching manual backup pause required');
+   const records={};let remaining=MAX_ROWS;
+   for(const kind of kinds){
+    const rows=await tx.scan(kind,remaining+1);
+    if(!Array.isArray(rows)||rows.length>remaining)fail('Snapshot too large; no partial report or backup');
+    records[kind]=rows.map(({id,data})=>({id,data:encodeValue(data,Timestamp)}));
+    remaining-=rows.length;
+   }
+   return {complete:true,writesPaused:backup,scope:posting.ROOT,projectId:DEV,asOf:asOf(timestamp),createdAt:timestamp.toISOString(),records};
+  });
+ }
+ async function membership(actor){return store.runTransaction(tx=>posting.assertRecoveryAdmin(tx,actor,{allowPaused:true}));}
+ async function pauseChange(actor,input,paused){
+  checkKeys(input,['pauseId','confirmed']);
+  if(!id(input.pauseId)||input.confirmed!==true)fail('Explicit pause/resume confirmation required');
+  return store.runTransaction(async tx=>{
+   const uid=await posting.assertRecoveryAdmin(tx,actor,{allowPaused:true}),existing=await tx.get(posting.BACKUP_PAUSE_PATH);
+   if(paused){
+    if(existing&&existing.paused!==false){
+     if(existing.owner===uid&&existing.pauseId===input.pauseId&&existing.paused===true)return {paused:true,pauseId:existing.pauseId,replayed:true};
+     fail('Backup already paused; owner must resume');
+    }
+    if(existing?.pauseId===input.pauseId)fail('Use a fresh pause ID');
+   }else if(existing?.paused!==true||existing.owner!==uid||existing.pauseId!==input.pauseId)fail('Matching backup pause owner and ID required');
+   tx.set(posting.BACKUP_PAUSE_PATH,{paused,owner:uid,pauseId:input.pauseId,updatedAt:store.timestamp()});
+   return {paused,pauseId:input.pauseId,replayed:false};
+  });
+ }
+ async function dispatch({authorization,action,input={}}){
+  const actor=await actorFor(authorization);
+  if(typeof action!=='string')fail('Unknown Stores action');
+  input=safeInput(action,input);
+  if(own(actions,action)){const [post,fields]=actions[action];checkKeys(input,fields);return post(store,actor,input);}
+  if(action==='backupPause')return pauseChange(actor,input,true);
+  if(action==='backupResume')return pauseChange(actor,input,false);
+  if(action==='dashboard'||action==='stockReport'){
+   checkKeys(input,action==='dashboard'?[]:['id','filters','csv']);
+   const snapshot=await read(actor,REPORT_COLLECTIONS),report=buildRecoveryReport({...fromRecords(snapshot.records),complete:true,asOf:snapshot.asOf});
+   if(action==='dashboard')return report;
+   const selected=selectRecoveryReport(report,input.id,filters(input.filters,['brand','category','technicianId','ageBucket','search']));
+   return input.csv===true?{csv:recoveryReportCSV(selected)}:{rows:selected};
+  }
+  if(action==='assetReport'){
+   checkKeys(input,['filters','csv']);const snapshot=await read(actor,ASSET_COLLECTIONS);
+   const report=buildRecoveryAssetReport({...fromRecords(snapshot.records),complete:true});
+   if(input.csv===true)return {csv:recoveryReportCSV(filterRecoveryAssetRows(report.pending,filters(input.filters,['technicianId','category','search'])))};
+   return {...report,pending:filterRecoveryAssetRows(report.pending,filters(input.filters,['technicianId','category','search']))};
+  }
+  if(action==='importTemplate'){checkKeys(input,['kind']);await membership(actor);return {csv:recoveryImportTemplate(input.kind)};}
+  if(action==='importPreview'||action==='importExecute'){
+   checkKeys(input,action==='importPreview'?['kind','source']:['kind','source','expectedDigest','confirmed']);
+   const s=await read(actor,IMPORT_COLLECTIONS),snapshot={...fromRecords(s.records),complete:true};
+   return action==='importPreview'?previewRecoveryImport({...input,snapshot}):executeRecoveryImport(store,actor,{...input,snapshot});
+  }
+  if(action==='backupExport'){
+   checkKeys(input,['pauseId','confirmed']);if(input.confirmed!==true||!id(input.pauseId))fail('Explicit backup confirmation required');
+   const snapshot=await read(actor,BACKUP_COLLECTIONS,{backup:true,pauseId:input.pauseId});
+   const content=createRecoveryBackup(snapshot),v=verifyRecoveryBackup(content);
+   return {content,checksum:v.checksum,counts:v.body.counts,createdAt:v.body.createdAt};
+  }
+  if(action==='backupVerify'){
+   checkKeys(input,['content']);await membership(actor);const v=verifyRecoveryBackup(input.content);
+   return {checksum:v.checksum,counts:v.body.counts,summary:v.body.summary,createdAt:v.body.createdAt};
+  }
+  if(action==='backupDue'){checkKeys(input,['lastVerifiedAt']);await membership(actor);return {due:backupDueToday(input.lastVerifiedAt,now().toISOString())};}
+  fail('Unknown Stores action');
+ }
+ return Object.freeze({dispatch});
+}
+
+// Fetch Request/Response bridge for future trusted same-origin HTTPS host.
+// No listener or credentials initialized. No cookies, CORS wildcard or
+// client-supplied actor. Limit streamed bytes even if Content-Length lies.
+export function createRecoveryHttpHandler(server){
+ if(typeof server?.dispatch!=='function')fail('Trusted Stores server required');
+ const response=(status,body)=>new Response(JSON.stringify(body),{status,headers:{
+  'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'
+ }});
+ return async request=>{
+  if(request.method!=='POST')return response(405,{ok:false,error:'POST required'});
+  if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get('content-type')??''))return response(415,{ok:false,error:'JSON request required'});
+  const authorization=request.headers.get('authorization');
+  if(typeof authorization!=='string'||!/^Bearer [A-Za-z0-9._-]+$/.test(authorization)||authorization.length>16384)return response(401,{ok:false,error:'Authentication required'});
+  const length=request.headers.get('content-length');if(length!==null&&(!/^\d+$/.test(length)||Number(length)>MAX_BODY))return response(413,{ok:false,error:'Request too large'});
+  let body;
+  try{
+   if(!request.body)return response(400,{ok:false,error:'Missing request body'});
+   const reader=request.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let size=0,text='';
+   while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;
+    if(size>MAX_BODY){await reader.cancel();return response(413,{ok:false,error:'Request too large'});}
+    text+=decoder.decode(value,{stream:true});
+   }
+   body=JSON.parse(text+decoder.decode());
+   if(!exact(body,['action','input'])||typeof body.action!=='string'||body.action.length>80||body.action==='')return response(400,{ok:false,error:'Invalid action request'});
+  }catch{return response(400,{ok:false,error:'Invalid JSON request'});}
+  try{return response(200,{ok:true,result:await server.dispatch({authorization,action:body.action,input:body.input})});}
+  catch(e){
+   const message=e?.message;
+   if(['Authentication required','Authentication failed','Development password admin required'].includes(message))return response(401,{ok:false,error:'Authentication required'});
+   if(message==='Active admin required')return response(403,{ok:false,error:'Active admin required'});
+   if(message==='Stores posting paused for backup')return response(409,{ok:false,error:message});
+   // Do not expose raw SDK/stack/credential error details.
+   return response(400,{ok:false,error:'Stores action refused; review inputs, permissions or pending operations'});
+  }
+ };
+}

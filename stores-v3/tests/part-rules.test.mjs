@@ -107,6 +107,7 @@ test('recovery schema admits admin reads but denies every client-side write',asy
   const kinds=['masters','suppliers','balances','batches','receipts','ledger','operations','openings','technicians','technicianIssues','technicianOutstanding','technicianReturns','defectiveClaims','defectiveLinks','defectiveEvents','adjustments','assets','assetSerials','assetAssignments','assetEvents','masterEvents'];
   await recoveryEnv.withSecurityRulesDisabled(async ctx=>{
    for(const kind of kinds)await setDoc(doc(ctx.firestore(),...root,kind,'sample'),{synthetic:true});
+   await setDoc(doc(ctx.firestore(),...root,'controls','backup'),{paused:true,owner:adminId,pauseId:'sample'});
   });
   const admin=recoveryEnv.authenticatedContext(adminId,{firebase:{sign_in_provider:'password'}}).firestore();
   for(const kind of kinds){
@@ -128,6 +129,9 @@ test('recovery schema admits admin reads but denies every client-side write',asy
   }
   await assertFails(getDoc(doc(admin,'organizations','other-org','recoveryV1','core','balances','sample')));
   await assertFails(getDoc(doc(admin,...root,'unknown','sample')));
+  const pauseRef=doc(admin,...root,'controls','backup');
+  await assertFails(getDoc(pauseRef));await assertFails(updateDoc(pauseRef,{paused:false}));
+  await assertFails(deleteDoc(pauseRef));await assertFails(setDoc(doc(admin,...root,'controls','new'),{paused:false}));
  }finally{
   if(recoveryEnv)await recoveryEnv.cleanup();
   const restored=await initializeTestEnvironment({projectId:PROJECT,firestore:{host,port,rules}});

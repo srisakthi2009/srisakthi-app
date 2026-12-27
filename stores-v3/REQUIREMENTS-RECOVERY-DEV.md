@@ -311,3 +311,47 @@ checksum/backup copies. No scheduled backup or automatic restore.
   tests). Tests use synthetic data and memory fake, not an SDK or live Firebase.
   Full schema/finance audit, adversarial/security integration and R01–R48
   acceptance remain pending. No Production / main / Invoice / CRM change.
+
+## Increment 9A — Trusted server integration candidate (2026-12-27)
+
+Development-only server module and Fetch Request/Response bridge; no
+initialized credentials, live SDK session, server listener, deployment or
+production access. No dependencies added. Only configured
+srisakthi-stores-dev Auth and Firestore permitted; bearer Firebase ID token
+verification with revocation checking, audience/issuer/provider/UID checks
+and active password-admin membership enforced on every action. Actor, project,
+snapshot and arbitrary collection paths are not accepted from request JSON.
+Only explicit action routes, bounded JSON POST request, no cookie-based auth,
+no wildcard CORS, no-store response and generic bridge errors (raw SDK errors
+not returned). HTTPS deployment, error codes suitable for UI, dependency
+pinning, rate limits, abuse monitoring, App Check review, actual IAM/security
+and Firebase SDK integration remain pending.
+
+- Connects existing master create, opening, purchase, stock out, technician
+  issue/return, defective intake/status, adjustments and four asset actions.
+  Dashboard/report, CSV, asset report, import template/preview/execute,
+  backup pause/export/verify/resume/due actions share the trusted boundary.
+  No restore route, client role edits, generic writes, Invoice or CRM routes.
+- Single bounded server transaction reads active membership and complete
+  required collections for each report/import/backup; no caller-supplied
+  snapshots or partial result if 10,000-doc cap exceeded. Report as-of date
+  from server IST. Firestore Timestamp candidate codec retains integer seconds
+  / nanoseconds using reserved tag; decoding and SDK round-trip restore pending.
+- Manual backup pause is stored in isolated controls/backup; all recovery
+  postings check it inside their transaction, including import execution.
+  Admin who initiated pause must resume matching ID; choose a fresh unique
+  pause ID each time. Owner disables/loses access while paused requires a
+  separate approved recovery procedure (no automatic fail-open). Client rules
+  deny control reads/writes. Backup snapshot transaction checks owner and
+  pause ID, export does not auto-resume; independent private backup storage
+  and checksum verification before explicit resume. Controls are excluded
+  from inventory backup. No actual live pause or write executed.
+- 182 selected local tests pass / 0 fail (9 new integration scenarios).
+  SDK-shaped fake tests, not real Admin SDK or concurrent Firestore locking.
+  Candidate rules control-denial added for existing emulator CI. No production
+  auth, real SDK transaction, quotas/performance, real restore or release
+  acceptance verified. Source review: Firebase Admin token verification and
+  revocation docs; Google Cloud Firestore Node transaction docs.
+- Next 9B: actual UI workflows and API wiring, native XLSX, audited master
+  editing/deactivation, complete report/export, and R01–R48 acceptance mapping.
+  Real development emulator/SDK and deployment review precede any live pilot.

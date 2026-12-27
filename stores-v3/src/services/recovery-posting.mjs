@@ -6,6 +6,7 @@ import {normalizeSku,partDocumentId} from './part-model.mjs';
 import {createInwardBatch,planFifoIssue,resolvePurchaseLine,planTechnicianDisposition,validateRecoveryPart} from './recovery-stock-model.mjs';
 const ORG='organizations/sri-sakthi-electronics';
 export const ROOT=ORG+'/recoveryV1/core';
+export const BACKUP_PAUSE_PATH=ROOT+'/controls/backup';
 export const MAX_LINES=40;
 export const MAX_FIFO_BATCHES=200;
 const projectIds=new Set(['demo-stores-v3','srisakthi-stores-dev']);
@@ -48,12 +49,13 @@ function issueCommand(input){
    quantity:safeInt(input.quantity,'quantity',1,1000000),issueDate:date(input.issueDate),
    reference:field(input.reference,'reference',160),remarks:field(input.remarks??'','remarks',500,true)};
 }
-async function assertAdmin(tx,actor){
+export async function assertRecoveryAdmin(tx,actor,{allowPaused=false}={}){
  // actor must come from verified server auth, NOT caller JSON.
  const uid=identifier(actor?.uid,'verified UID');
  if(actor.provider!=='password')fail('Password-authenticated admin required');
  const member=await tx.get(ORG+'/members/'+uid);
  if(member?.active!==true||member.role!=='admin')fail('Active admin required');
+ if(!allowPaused){const pause=await tx.get(BACKUP_PAUSE_PATH);if(pause!==null&&pause!==undefined&&pause.paused!==false)fail('Stores posting paused for backup');}
  return uid;
 }
 function balanceFor(data,sku){
@@ -78,7 +80,7 @@ export async function postRecoveryPurchase(store,actor,input){
  // Supplier + normalized invoice: duplicate prevention, not just retry prevention.
  const receiptId='R_'+key(JSON.stringify([c.supplierId,c.invoiceNo.normalize('NFKC').toUpperCase()]));
  return store.runTransaction(async tx=>{
-   const uid=await assertAdmin(tx,actor), replay=await checkOperation(tx,c,uid);
+   const uid=await assertRecoveryAdmin(tx,actor), replay=await checkOperation(tx,c,uid);
    if(replay)return replay;
    if(await tx.get(path('receipts',receiptId)))fail('Supplier invoice already posted');
    const supplier=await tx.get(path('suppliers',c.supplierId));
@@ -114,7 +116,7 @@ export async function postRecoveryPurchase(store,actor,input){
 export async function postRecoveryStockOut(store,actor,input){
  assertStore(store);const c=issueCommand(input),partId=partDocumentId(c.sku);
  return store.runTransaction(async tx=>{
-   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);
+   const uid=await assertRecoveryAdmin(tx,actor),replay=await checkOperation(tx,c,uid);
    if(replay)return replay;
    const master=await tx.get(path('masters',partId));
    if(master?.active!==true||master.sku!==c.sku)fail('Active matching part required');
@@ -166,7 +168,7 @@ export async function postRecoveryOpening(store,actor,input){
  assertStore(store);
  const c=openingCommand(input),{sku,quantity,batches}=c,partId=partDocumentId(sku);
  return store.runTransaction(async tx=>{
-   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   const uid=await assertRecoveryAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
    const master=await tx.get(path('masters',partId));
    if(master?.active!==true||master.sku!==sku)fail('Active matching part required');
    if(await tx.get(path('balances',partId))||await tx.get(path('openings',partId)))fail('Opening already initialized; use audited adjustment');
@@ -210,7 +212,7 @@ export async function postRecoveryTechnicianIssue(store,actor,input){
    remarks:field(input.remarks??'','remarks',500,true),lines};
  const slipId='T_'+key(c.operationId);
  return store.runTransaction(async tx=>{
-   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   const uid=await assertRecoveryAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
    const tech=await tx.get(path('technicians',c.technicianId));
    if(tech?.active!==true)fail('Active technician required');
    const planned=[];
@@ -250,7 +252,7 @@ export async function postRecoveryTechnicianReturn(store,actor,input){
    returnDate:date(input.returnDate),remarks:field(input.remarks??'','remarks',500,true)};
  const lineId='TL_'+key(JSON.stringify([c.slipId,partId]));
  return store.runTransaction(async tx=>{
-   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   const uid=await assertRecoveryAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
    const line=await tx.get(path('technicianOutstanding',lineId));
    if(!line||line.technicianId!==c.technicianId||line.sku!==sku||line.partId!==partId||line.slipId!==c.slipId)fail('Matching outstanding issue required');
    if(c.returnDate<line.issueDate)fail('Return date before issue date');
@@ -297,7 +299,7 @@ export async function postRecoveryDefectiveIntake(store,actor,input){
    remarks:field(input.remarks??'','remarks',500,true)};
  const claimId='D_'+key(c.operationId);
  return store.runTransaction(async tx=>{
-   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   const uid=await assertRecoveryAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
    const used=await tx.get(path('technicianReturns',c.consumptionId));
    if(!used||used.disposition!=='Used / Consumed'||used.technicianId!==c.technicianId||used.returnId!==c.consumptionId)fail('Matching consumed return required');
    if(c.arrivalDate<used.returnDate)fail('Defective receipt predates consumption');
@@ -361,7 +363,7 @@ export async function advanceRecoveryDefectiveClaim(store,actor,input){
    c.details.disposition=disposition;requiredText('dispositionReference');
  }
  return store.runTransaction(async tx=>{
-   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   const uid=await assertRecoveryAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
    const claim=await tx.get(path('defectiveClaims',c.claimId));
    if(!claim||claim.claimId!==c.claimId)fail('Claim not found');
    if(claim.revision!==c.expectedRevision)fail('Stale claim revision; refresh');
@@ -428,7 +430,7 @@ export async function postRecoveryAdjustment(store,actor,input){
  }
  if(reason==='Damaged Store Stock')c.affectedBatchId=identifier(input.affectedBatchId,'damaged batch ID');
  return store.runTransaction(async tx=>{
-   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   const uid=await assertRecoveryAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
    const master=await tx.get(path('masters',partId));
    if(master?.active!==true||master.sku!==sku)fail('Active matching master required');
    const balance=balanceFor(await tx.get(path('balances',partId)),sku);
@@ -488,7 +490,7 @@ export async function registerRecoveryAsset(store,actor,input){
   registeredDate:date(input.registeredDate),condition:usableCondition(input.condition),
   reference:field(input.reference,'registration reference',160),remarks:field(input.remarks??'','remarks',500,true)};
  return store.runTransaction(async tx=>{
-   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   const uid=await assertRecoveryAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
    if(await tx.get(path('assets',assetId)))fail('Asset code already registered');
    const serialId=serial===null?null:'SER_'+key(serial);
    if(serialId&&await tx.get(path('assetSerials',serialId)))fail('Asset serial already registered');
@@ -509,7 +511,7 @@ export async function receiveRecoveryAssetUnits(store,actor,input){
   unitValuePaise:input.unitValuePaise===null?null:safeInt(input.unitValuePaise,'asset unit value'),
   condition:usableCondition(input.condition),reference:field(input.reference,'receipt reference',160),remarks:field(input.remarks??'','remarks',500,true)};
  return store.runTransaction(async tx=>{
-   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   const uid=await assertRecoveryAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
    const a=assetBalance(await tx.get(path('assets',assetId)),assetId);
    if(a.active!==true||a.serial!==null)fail('Only active untagged asset may receive additional units');
    if(c.unitValuePaise!==a.unitValuePaise)fail('New valuation requires distinct asset code');
@@ -529,7 +531,7 @@ export async function issueRecoveryAsset(store,actor,input){
   reference:field(input.reference,'issue reference',160),remarks:field(input.remarks??'','remarks',500,true)};
  const assignmentId='AA_'+key(c.operationId);
  return store.runTransaction(async tx=>{
-   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   const uid=await assertRecoveryAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
    const a=assetBalance(await tx.get(path('assets',assetId)),assetId);
    const technician=await tx.get(path('technicians',c.technicianId));
    if(a.active!==true||technician?.active!==true)fail('Active asset and technician required');
@@ -554,7 +556,7 @@ export async function returnRecoveryAsset(store,actor,input){
    eventDate:date(input.eventDate),condition:disposition==='returned'?usableCondition(input.condition):field(input.condition,'return condition',160),
    reference:field(input.reference,'return evidence',160),remarks:field(input.remarks??'','remarks',500,disposition==='returned')};
  return store.runTransaction(async tx=>{
-   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   const uid=await assertRecoveryAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
    const assignment=await tx.get(path('assetAssignments',c.assignmentId));
    if(!assignment||assignment.assignmentId!==c.assignmentId||assignment.technicianId!==c.technicianId)fail('Matching asset assignment required');
    const a=assetBalance(await tx.get(path('assets',assignment.assetId)),assignment.assetId);
@@ -588,6 +590,11 @@ export function createRecoveryAdminStore({db,projectId,serverTimestamp}){
      const snap=await raw.get(db.collection(ROOT+'/batches').where('partId','==',partId).where('quantity','>',0).limit(limit));
      return snap.docs.map(d=>{const row=d.data();if(d.id!==row.batchId)fail('Batch document ID mismatch');return row;});
    },
+   async scan(kind,limit){
+     if(!/^[A-Za-z]+$/.test(kind)||!Number.isSafeInteger(limit)||limit<1||limit>10001)fail('Invalid collection scan');
+     const snap=await raw.get(db.collection(ROOT+'/'+kind).limit(limit));
+     return snap.docs.map(d=>({id:d.id,data:d.data()}));
+   },
    async allBatches(partId,limit){
      const snap=await raw.get(db.collection(ROOT+'/batches').where('partId','==',partId).limit(limit));
      return snap.docs.map(d=>d.data());
@@ -610,7 +617,7 @@ export function masterCreateCommand(input){
 export async function postRecoveryMasterCreate(store,actor,input){
  assertStore(store);const c=masterCreateCommand(input);
  return store.runTransaction(async tx=>{
-   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   const uid=await assertRecoveryAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
    if(await tx.get(path(c.kind,c.id)))fail('Master already exists; no overwrite');
    const stamp=store.timestamp(),result={kind:c.kind,id:c.id};
    tx.create(path(c.kind,c.id),{...c.record,createdAt:stamp,actor:uid});
@@ -620,5 +627,5 @@ export async function postRecoveryMasterCreate(store,actor,input){
  });
 }
 export async function verifyRecoveryImportAdmin(store,actor){
- assertStore(store);return store.runTransaction(tx=>assertAdmin(tx,actor));
+ assertStore(store);return store.runTransaction(tx=>assertRecoveryAdmin(tx,actor));
 }

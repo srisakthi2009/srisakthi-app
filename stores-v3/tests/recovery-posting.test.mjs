@@ -536,3 +536,129 @@ test('backup verifies zero opening history and allows explicitly unreconciled ma
  const s=backupSnapshot(f),v=verifyRecoveryBackup(createRecoveryBackup(s));assert.equal(v.body.summary.unreconciledCount,1);
  s.records.ledger=[];assert.throws(()=>createRecoveryBackup(s),/Missing reference: ledger/);
 });
+
+import {createRecoveryServer} from '../src/services/recovery-server.mjs';
+import {BACKUP_PAUSE_PATH} from '../src/services/recovery-posting.mjs';
+const DEV_PROJECT='srisakthi-stores-dev';
+class FakeTimestamp{constructor(seconds,nanoseconds){this.seconds=seconds;this.nanoseconds=nanoseconds;}}
+function serverFixture(){
+ const f=fake(), calls=[];
+ // SDK-shaped interface over the serialized fake. Queries happen inside same fake transaction.
+ const db={projectId:DEV_PROJECT,doc:path=>({path}),collection:path=>{
+  const clauses=[];const q={path,clauses,where(k,op,v){clauses.push([k,op,v]);return q},limit(n){q.n=n;return q}};return q;
+ },runTransaction:fn=>f.store.runTransaction(async tx=>fn({
+  async get(q){
+   if(!q.clauses){const d=await tx.get(q.path);return {exists:d!==null,data:()=>d};}
+   const docs=[];for(const [k,v] of f.entries()){
+    if(!k.startsWith(q.path+'/')||k.slice(q.path.length+1).includes('/'))continue;
+    if(!q.clauses.every(([field,op,value])=>op==='=='?v[field]===value:op==='>'&&v[field]>value))continue;
+    const d=await tx.get(k);docs.push({id:k.split('/').at(-1),data:()=>d});if(docs.length>=q.n)break;
+   }
+   return {docs};
+  },
+  create:(r,d)=>tx.create(r.path,d),set:(r,d)=>tx.set(r.path,d),update:(r,d)=>tx.update(r.path,d)
+ }))};
+ const auth={app:{options:{projectId:DEV_PROJECT}},async verifyIdToken(token,revoked){
+  calls.push({token,revoked});if(token==='revoked')throw Error('revoked');
+  const uid=token==='viewer'?'viewer':token==='otheradmin'?'otheradmin':'admin';
+  return {uid,sub:uid,aud:token==='wrongproject'?'other':DEV_PROJECT,iss:'https://securetoken.google.com/'+DEV_PROJECT,firebase:{sign_in_provider:token==='google'?'google.com':'password'}};
+ }};
+ const config={auth,db,serverTimestamp:()=>1234,Timestamp:FakeTimestamp,now:()=>new Date('2026-12-27T12:00:00Z')};
+ const server=createRecoveryServer(config),run=(action,input={},token='admin')=>server.dispatch({authorization:'Bearer '+token,action,input});
+ return {f,config,server,run,calls};
+}
+test('server refuses production/mismatched SDK and verifies revoked tokens, projects and membership',async()=>{
+ const {run,config,calls}=serverFixture();
+ assert.throws(()=>createRecoveryServer({...config,db:{...config.db,projectId:'srisakthi-stores-prod'}}),/Development/);
+ assert.throws(()=>createRecoveryServer({...config,auth:{...config.auth,app:{options:{projectId:'srisakthi-stores-prod'}}}}),/Development/);
+ for(const t of ['revoked','wrongproject','google','viewer'])await assert.rejects(run('dashboard',{},t));
+ assert(calls.every(c=>c.revoked===true));
+ await assert.rejects(run('dashboard',{projectId:DEV_PROJECT}),/Unexpected/);
+});
+test('server derives admin actor, no caller snapshot/project/role and no arbitrary writes or restore',async()=>{
+ const {run,f}=serverFixture();
+ await assert.rejects(run('purchase',{...purchase(),actor:{uid:'admin',provider:'password'}},'viewer'));
+ await assert.rejects(run('purchase',{...purchase(),actor:{uid:'viewer'}}),/Unexpected/);
+ await assert.rejects(run('importPreview',{kind:'masters',source:[],snapshot:{complete:true}}),/Unexpected/);
+ await assert.rejects(run('restore',{confirmed:true}),/Unknown/);
+ assert.equal(stockQty(f),0);
+ const result=await run('purchase',purchase());assert.equal(result.lineCount,1);
+ assert.equal(f.read(p('receipts',result.receiptId)).actor,'admin');
+});
+test('server dashboard, filtered reports and asset report use server snapshot with original part code',async()=>{
+ const {run}=serverFixture();
+ await run('purchase',purchase());await run('assetRegister',asset());await run('assetIssue',assetIssue());
+ const r=await run('dashboard');assert.equal(r.good.quantity,3);assert.equal(r.asOf,'2026-12-27');
+ const q=await run('stockReport',{id:'available',filters:{search:sku},csv:true});assert.match(q.csv,/0001\/A/);
+ const a=await run('assetReport',{filters:{technicianId:'TECH1'}});assert.equal(a.summary.assigned.quantity,2);
+ await assert.rejects(run('stockReport',{id:'available',filters:{unknown:'abc'}}),/Unexpected/);
+});
+test('server import preview reads actual master snapshot and commits only matching confirmed digest',async()=>{
+ const {run,f}=serverFixture(),kind='suppliers',source=importRows(kind,['S8','Supplier 8','','']);
+ const v=await run('importPreview',{kind,source});assert.equal(v.ok,true);
+ await assert.rejects(run('importExecute',{kind,source,expectedDigest:'bad',confirmed:true}),/changed/);
+ const r=await run('importExecute',{kind,source,expectedDigest:v.digest,confirmed:true});assert.equal(r.status,'completed');assert.equal(f.read(p('suppliers','S8')).name,'Supplier 8');
+ assert.equal((await run('importPreview',{kind,source})).ok,false);
+});
+test('server backup pause blocks every posting and import execution, report remains available; owner resumes',async()=>{
+ const {run,f}=serverFixture(),input={pauseId:'P_20261227',confirmed:true};
+ f.set(org+'/members/otheradmin',{active:true,role:'admin'});
+ await assert.rejects(run('backupExport',input),/pause/);
+ assert.equal((await run('backupPause',input)).paused,true);
+ assert.equal((await run('backupPause',input)).replayed,true);
+ await assert.rejects(run('purchase',purchase()),/paused/);
+ await assert.rejects(run('assetRegister',asset()),/paused/);
+ await assert.rejects(run('masterCreate',{kind:'suppliers',operationId:'NEW',record:{id:'new',name:'New'}}),/paused/);
+ const v=await run('importPreview',{kind:'suppliers',source:importRows('suppliers',['S8','Supplier 8','',''])});assert(v.ok);
+ await assert.rejects(run('importExecute',{kind:'suppliers',source:importRows('suppliers',['S8','Supplier 8','','']),expectedDigest:v.digest,confirmed:true}),/paused/);
+ assert.equal((await run('dashboard')).good.quantity,0);
+ await assert.rejects(run('backupResume',input,'otheradmin'),/owner/);await assert.rejects(run('backupResume',{...input,pauseId:'wrong'}),/owner/);
+ assert.equal((await run('backupResume',input)).paused,false);
+ assert.equal(f.read(BACKUP_PAUSE_PATH).paused,false);
+ assert.equal((await run('purchase',purchase())).lineCount,1);
+});
+test('server exports verified full backup only under matching pause, no control or member documents',async()=>{
+ const {run,f}=serverFixture();f.delete(p('balances',partId));f.delete(p('balances',partId2));
+ await run('opening',opening());await run('opening',{...opening('OPEN2',0,[]),sku:sku2,source:'new-empty'});
+ await run('purchase',purchase());const input={pauseId:'BACKUP1',confirmed:true};
+ await run('backupPause',input);
+ const b=await run('backupExport',input);const v=await run('backupVerify',{content:b.content});
+ assert.equal(v.checksum,b.checksum);assert.equal(v.summary.good.quantity,6);
+ assert.equal(Object.keys(v.counts).length,21);assert(!b.content.includes('controls'));assert(!b.content.includes('/members/'));
+ await assert.rejects(run('backupExport',{...input,pauseId:'OTHER'}),/Matching/);
+ await run('backupResume',input);
+ assert.equal((await run('backupDue',{lastVerifiedAt:b.createdAt})).due,false);
+});
+test('server rechecks membership, fails when deactivated, and bounds snapshot scans',async()=>{
+ const {run,f}=serverFixture();await run('dashboard');f.set(org+'/members/admin',{active:false,role:'admin'});
+ await assert.rejects(run('dashboard'),/admin/);await assert.rejects(run('purchase',purchase()),/admin/);
+ f.set(org+'/members/admin',{active:true,role:'admin'});
+ for(let i=0;i<10000;i++)f.set(p('masters','X'+i),{});
+ await assert.rejects(run('dashboard'),/Snapshot too large/);
+});
+
+import {createRecoveryHttpHandler} from '../src/services/recovery-server.mjs';
+test('HTTPS bridge accepts bearer JSON only, rejects spoofed identity and avoids leaking raw errors',async()=>{
+ const {server}=serverFixture(),handler=createRecoveryHttpHandler(server);
+ const req=(body,token='admin',method='POST',type='application/json')=>new Request('https://example.invalid/stores',{method,headers:{'Content-Type':type,...(token?{Authorization:'Bearer '+token}:{})},...(method==='POST'?{body:JSON.stringify(body)}:{})});
+ assert.equal((await handler(req({},'admin','GET'))).status,405);
+ assert.equal((await handler(req({},'admin','POST','text/plain'))).status,415);
+ assert.equal((await handler(req({action:'dashboard'},''))).status,401);
+ assert.equal((await handler(req({action:'dashboard'},'revoked'))).status,401);
+ assert.equal((await handler(req({action:'dashboard'},'viewer'))).status,403);
+ assert.equal((await handler(req({action:'dashboard',actor:{uid:'admin'}}))).status,400);
+ const ok=await handler(req({action:'dashboard'}));assert.equal(ok.status,200);assert.equal(ok.headers.get('cache-control'),'no-store');assert.equal((await ok.json()).result.good.quantity,0);
+ const failed=await createRecoveryHttpHandler({dispatch:async()=>{throw Error('private SDK detail')}})(req({action:'dashboard'}));assert(!(await failed.text()).includes('private SDK detail'));
+});
+test('SDK timestamp encoder retains seconds and nanoseconds without millisecond rounding',async()=>{
+ const {config,f}=serverFixture();f.delete(p('balances',partId));f.delete(p('balances',partId2));
+ const original=config.db.runTransaction;
+ const db={...config.db,runTransaction:fn=>original(raw=>fn({...raw,async get(q){
+   const snap=await raw.get(q);if(q.path===ROOT+'/masters'&&snap.docs)return {...snap,docs:snap.docs.map(d=>({...d,data:()=>({...d.data(),createdAt:new FakeTimestamp(1798358400,123456789)})}))};
+   return snap;
+ }}))};
+ const server=createRecoveryServer({...config,db}),run=(action,input)=>server.dispatch({authorization:'Bearer admin',action,input});
+ await run('backupPause',{pauseId:'TIME',confirmed:true});
+ const b=await run('backupExport',{pauseId:'TIME',confirmed:true});
+ assert.deepEqual(JSON.parse(b.content).records.masters[0].data.createdAt,{$sseTimestamp:[1798358400,123456789]});
+});

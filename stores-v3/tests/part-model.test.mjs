@@ -25,3 +25,5 @@ test('document key contains no slash for all printable ASCII inputs', () => { co
 import './recovery-stock-model.test.mjs';
 
 import './recovery-posting.test.mjs';
+
+import './recovery-report-model.test.mjs';

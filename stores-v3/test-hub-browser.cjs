@@ -64,5 +64,6 @@ const {tmpdir}=require('node:os');
  assert.equal(await p.locator('.panel-host:visible').locator('#sku').inputValue(),'');console.log('PASS module reload');
  await nav.locator('#logout').click();await login.waitFor();assert.equal(await p.locator('.panel-host').count(),0);assert.equal(await p.locator('#nav').isVisible(),false);console.log('PASS logout clears module views');
  assert.deepEqual(errors,[]);assert.deepEqual(calls,[]);console.log('PASS no external network; no browser errors');
+ if(!process.argv.includes('--candidate-mock'))await require('./tests/recovery-dashboard-browser.cjs')(b);
  }finally{await b.close();if(fixtureDir)await fs.rm(fixtureDir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});

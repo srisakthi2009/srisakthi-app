@@ -162,3 +162,39 @@ domain transactions, not a deployed UI or server endpoint.
   Still serial atomic fake, not real Admin SDK concurrent transactions.
   Pending: shared CN reconciliation, defective report/filter/UI, authenticated
   server/SDK emulator integration, migration/actual counts, full R01–R48 testing.
+
+## Increment 5 — dashboard and aging reports (2026-12-27)
+
+Phase 4 GitHub security workflow completed successfully. Added pure recovery
+report model, synthetic fixture and responsive Navy/Gold dashboard preview.
+The preview does not connect to Firebase, read business records or replace
+the integrated desktop/Android application.
+
+- Report input is a complete CURRENT snapshot, not a historical as-of ledger.
+  Consistent snapshot acquisition is pending the trusted server integration;
+  complete flag must be set by that verified acquisition, never by client data.
+  Master/balance document IDs must be provided by adapter as partId. Positive
+  FIFO balances must reconcile to stock quantity; missing/repeated records,
+  missing invoice provenance and inconsistent technician allocations fail closed.
+- Good stock = store plus technician outstanding. Physical defective stock
+  only includes parts physically in store (even closed if returned to store).
+  Pending-not-received CN pipeline includes dispatched/company parts, excludes
+  rejected/closed and already received CN; expected vs actual amounts separate.
+  Shared multi-claim CN amount reconciliation remains pending.
+- Three inclusive 45+ metrics use original inward/issue/arrival date;
+  buckets 0–30,31–44,45–60,61–90,91+,Unknown. Unknown date/rate separate;
+  valuation uses exact integer-paise arithmetic. Inactive masters with existing
+  stock remain in valuation, active masters only for zero/low/reorder alerts.
+  Unreconciled counts are not shown as zero.
+- Ten reports, brand/group/technician/age/search filters, actionable KPI drilldowns
+  and formula-safe filtered CSV. Group/brand valuation is good stock only.
+  CSV requires SKU imported as Text in Excel to keep leading zeros; native XLSX
+  import/export and full claim detail/export remain separate follow-up.
+- Local selected suites 149 passed, 0 failed (8 new report tests).
+  Browser smoke test added to existing GitHub browser CI (desktop 1440px,
+  mobile 390px, drilldown, filter, CSV, no external network). Local Chromium
+  executable unavailable, so browser results remain pending CI.
+- Preview is synthetic, no production links or deploy. Pending: real snapshot
+  reads and authorization, pagination/performance, production dashboard wiring,
+  desktop/Android acceptance, tools/uniforms, complete import/export, backup/restore
+  and all R01–R48 tests.

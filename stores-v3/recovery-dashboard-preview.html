@@ -1,0 +1,62 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SSE Stores V3 | Dashboard Preview</title>
+<style>
+:root{font-family:system-ui,-apple-system,sans-serif;font-size:15px;color:#152b43;background:#eff3f7;--navy:#102a43;--gold:#bb9040}
+*{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}button,select{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #be923d;outline-offset:2px}header{background:var(--navy);color:white;padding:18px 30px;display:flex;justify-content:space-between;align-items:center;gap:16px;border-bottom:4px solid var(--gold)}header p{margin:4px 0 0;color:#c9d7e3;font-size:13px}header strong{font-size:21px;letter-spacing:.15px}.preview{border:1px solid #dbc181;background:#fdf0cf;color:#624400;padding:8px 12px;border-radius:5px;font-size:12px;font-weight:700;text-align:center}main{max-width:1500px;margin:auto;padding:26px 30px 48px}h1{font-size:27px;margin:0 0 5px}h2{font-size:19px;margin:0}p{line-height:1.5}.sub{color:#52687b;margin:4px 0 22px}.note{background:#fff7df;border-left:4px solid #bf963e;padding:10px 14px;font-size:13px;margin-bottom:22px;color:#624400}.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:12px 0 22px}.metric{border:1px solid #d9e1e8;background:#fff;border-radius:10px;padding:16px;text-align:left;box-shadow:0 2px 5px #102a4309;min-width:0;color:var(--navy)}button.metric:hover{border-color:#b58b3b;box-shadow:0 2px 7px #102a4319}.metric.gold{border-top:3px solid var(--gold)}.metric label{display:block;font-weight:650;font-size:13px;min-height:20px;cursor:inherit}.qty{display:block;font-size:30px;font-weight:750;margin:7px 0 2px;overflow-wrap:anywhere}.value{display:block;font-size:14px;color:#284c61;font-weight:650;overflow-wrap:anywhere}.small{font-size:12px;color:#6b7c8b;margin-top:5px;display:block}.panel{border:1px solid #d9e1e8;border-radius:11px;background:white;padding:20px;overflow:hidden;margin-bottom:18px}.heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.controls{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}input,select{min-height:42px;border:1px solid #cbd6e0;border-radius:6px;background:#fff;padding:8px 10px;color:#20384b;max-width:100%}input{flex:1;min-width:150px}select{flex:1;min-width:130px}.primary{background:var(--navy);color:white;border:0;border-radius:6px;padding:10px 15px;font-weight:650}.tablewrap{overflow:auto;border:1px solid #dfe7ee;border-radius:6px}table{width:100%;border-collapse:collapse;text-align:left;font-size:13px;white-space:nowrap}th{background:#edf3f8;color:#244158;font-weight:650}td,th{padding:11px 12px;border-bottom:1px solid #e9eef3}tbody tr:hover{background:#f8fafc}tbody tr:last-child td{border:0}.age{background:#faedcf;color:#785100;padding:3px 7px;border-radius:4px}.empty{padding:16px}.muted{font-size:12px;color:#52687b}.error{color:#b42318;font-weight:650}
+@media(max-width:960px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){header{padding:14px;align-items:flex-start}header strong{font-size:16px}.preview{font-size:10px;max-width:110px}main{padding:15px}h1{font-size:23px}.cards{gap:9px}.metric{padding:12px}.qty{font-size:25px}.panel{padding:14px}.controls>*{flex-basis:100%}.primary{width:100%}.heading{align-items:stretch}}
+</style></head><body>
+<header><div><strong>Sri Sakthi Electronics · Stores V3</strong><p>Inventory Management</p></div><div class="preview">DEMO ONLY</div></header>
+<main><h1>Stock Dashboard & Reports</h1><p class="sub" id="asof">Synthetic development preview</p><div class="note">Sample records only. No Firebase connection. Amounts use historical fixed-rate snapshots where known; they are not supplier invoice cost or cash receipts.</div>
+<h2>Current Stock</h2><div class="cards" id="stock"></div><h2>45+ Days Aging</h2><div class="cards" id="aging"></div>
+<section class="panel"><div class="heading"><h2 id="reportTitle">Available Stock</h2><button class="primary" id="export">Export filtered CSV</button></div>
+<div class="controls"><select id="report" aria-label="Report"></select><input id="search" type="search" placeholder="Search part code, name, reference" aria-label="Search"><select id="brand" aria-label="Brand"></select><select id="group" aria-label="Product group"></select><select id="tech" aria-label="Technician"></select><select id="age" aria-label="Age bucket"></select></div>
+<p id="reportInfo" class="muted" aria-live="polite"></p><div class="tablewrap"><table><thead id="head"></thead><tbody id="body"></tbody></table></div><p class="muted">Export values are in paise; import SKU columns as Text in Excel to preserve leading zeros. Unknown values remain blank in CSV.</p></section><div id="error" class="error" role="alert"></div></main>
+<script type="module">
+import {buildRecoveryReport,selectRecoveryReport,recoveryReportCSV,REPORTS} from './src/services/recovery-report-model.mjs';
+import {DEMO_SNAPSHOT} from './src/services/recovery-report-demo.mjs';
+import {PRODUCT_GROUPS,AGE_BUCKETS} from './src/services/recovery-stock-model.mjs';
+const $=id=>document.getElementById(id);
+const inr=v=>{if(v===null||v===undefined)return 'Unknown';const n=BigInt(v);return '₹'+(n/100n).toLocaleString('en-IN')+'.'+String(n%100n).padStart(2,'0')};
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
+try{
+ const data=buildRecoveryReport(DEMO_SNAPSHOT), all=[...data.store,...data.technician,...data.defective,...data.pendingCN];
+ $('asof').textContent='Demo snapshot · '+data.asOf+' · '+data.unreconciledCount+' unreconciled active part(s)';
+ function choose(id){$('report').value=id;for(const x of ['search','brand','group','tech','age'])$(x).value='';render();$('reportTitle').scrollIntoView({behavior:'smooth',block:'start'})}
+ function card(parent,title,qty,value,note,id){
+  const box=el(id?'button':'div',undefined,'metric'+(parent==='aging'?' gold':''));
+  if(id){box.type='button';box.addEventListener('click',()=>choose(id))}
+  box.append(el('label',title),el('span',String(qty),'qty'),el('span',inr(value),'value'),el('span',note,'small'));$(parent).append(box);
+ }
+ const note=(n,age=0)=>n+' units with unknown rate'+(age?' · '+age+' unknown age':'');
+ const a=data.aging;
+ card('stock','Available Store Stock',a.store.quantity,a.store.knownValuePaise,note(a.store.unknownRateQty,a.store.unknownAgeQty),'available');
+ card('stock','Technician Stock',a.technician.quantity,a.technician.knownValuePaise,note(a.technician.unknownRateQty),'technician');
+ card('stock','Total Good Stock',data.good.quantity,data.good.knownValuePaise,note(data.good.unknownRateQty),null);
+ card('stock','Defective Stock · In Store',a.defective.quantity,a.defective.knownValuePaise,note(a.defective.unknownRateQty),'defective');
+ card('aging','45+ Available',a.store.age45PlusQty,a.store.age45PlusKnownValuePaise,note(a.store.age45PlusUnknownRateQty),'available45');
+ card('aging','45+ Technician',a.technician.age45PlusQty,a.technician.age45PlusKnownValuePaise,note(a.technician.age45PlusUnknownRateQty),'technician45');
+ card('aging','45+ Defective In Store',a.defective.age45PlusQty,a.defective.age45PlusKnownValuePaise,note(a.defective.age45PlusUnknownRateQty),'defective45');
+ card('aging','Pending Credit Note',data.cn.quantity,data.cn.expectedPaise,data.cn.unknownExpectedQty+' units with unknown expected amount · CN received '+inr(data.cn.receivedCreditPaise),'pendingCN');
+ function opts(id,items,blank){const n=$(id);if(blank)n.append(new Option(blank,''));for(const item of items)n.append(Array.isArray(item)?new Option(item[1],item[0]):new Option(item,item))}
+ opts('report',REPORTS);opts('brand',[...new Set(all.map(r=>r.brand))].sort(),'All brands');opts('group',PRODUCT_GROUPS,'All groups');opts('tech',[...new Set(all.map(r=>r.technicianId).filter(Boolean))],'All technicians');opts('age',AGE_BUCKETS,'All age buckets');
+ let selected=[];
+ const individual=[['sku','Part Code'],['name','Description'],['brand','Brand'],['category','Product Group'],['reference','Reference'],['technicianId','Technician'],['stockDate','Date'],['days','Days'],['ageBucket','Aging'],['quantity','Qty'],['fixedRatePaise','Rate'],['valuePaise','Value']];
+ const moneyKeys=new Set(['fixedRatePaise','valuePaise','knownValuePaise','expectedClaimPaise','receivedCreditPaise']);
+ function render(){
+  const id=$('report').value;const filters={search:$('search').value,brand:$('brand').value,category:$('group').value,technicianId:$('tech').value,ageBucket:$('age').value};
+  selected=selectRecoveryReport(data,id,filters);$('reportTitle').textContent=REPORTS.find(r=>r[0]===id)[1];
+  $('reportInfo').textContent=selected.length+' matching rows'+(id==='alerts'?' · Current quantity vs minimum and reorder levels':' · Fixed-rate historical values where known');
+  let cols=id==='brand'||id==='group'?[['label',id==='brand'?'Brand':'Product Group'],['quantity','Good Qty'],['knownValuePaise','Known Value'],['unknownRateQty','Unknown-rate Qty']]:
+    id==='alerts'?[['sku','Part Code'],['name','Description'],['brand','Brand'],['category','Product Group'],['quantity','Available'],['minStock','Minimum'],['reorderLevel','Reorder'],['stockAlert','Alert']]:
+    id==='pendingCN'?[...individual,['claimStatus','Status'],['physicalLocation','Location'],['expectedClaimPaise','Expected CN'],['receivedCreditPaise','Received CN']]:
+    id.includes('defective')?[...individual,['claimStatus','Claim Status'],['physicalLocation','Location']]:individual;
+  $('head').replaceChildren();const tr=el('tr');for(const [,name] of cols)tr.append(el('th',name));$('head').append(tr);
+  $('body').replaceChildren();
+  if(!selected.length){const row=el('tr'),cell=el('td','No matching rows','empty');cell.colSpan=cols.length;row.append(cell);$('body').append(row)}
+  for(const r of selected){const row=el('tr');for(const [key] of cols){const v=r[key],cell=el('td',moneyKeys.has(key)?inr(v):v===null||v===undefined?'—':String(v));if(key==='ageBucket'&&r.days>=45)cell.className='age';row.append(cell)}$('body').append(row)}
+ }
+ for(const id of ['report','brand','group','tech','age'])$(id).addEventListener('change',render);$('search').addEventListener('input',render);
+ $('export').addEventListener('click',()=>{const blob=new Blob([recoveryReportCSV(selected)],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download='SSE-demo-'+$('report').value+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
+ render();
+}catch(e){$('error').textContent='Cannot calculate report: '+e.message}
+</script></body></html>

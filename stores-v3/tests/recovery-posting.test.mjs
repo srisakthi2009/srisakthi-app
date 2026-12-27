@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ROOT,postRecoveryPurchase,postRecoveryStockOut,createRecoveryAdminStore,MAX_FIFO_BATCHES} from '../src/services/recovery-posting.mjs';
+import {ROOT,postRecoveryPurchase,postRecoveryStockOut,postRecoveryOpening,postRecoveryTechnicianIssue,postRecoveryTechnicianReturn,createRecoveryAdminStore,MAX_FIFO_BATCHES} from '../src/services/recovery-posting.mjs';
 import {partDocumentId} from '../src/services/part-model.mjs';
 const org='organizations/sri-sakthi-electronics', p=(c,id)=>ROOT+'/'+c+'/'+id;
 const actor={uid:'admin',provider:'password'};
@@ -11,7 +11,7 @@ const out=(op='O1',quantity=2)=>({operationId:op,sku,quantity,issueDate:'2026-12
 // Serial atomic fake: tests business contract, not Firestore SDK or rule enforcement.
 function fake(){
  let state=new Map([[org+'/members/admin',{active:true,role:'admin'}],[org+'/members/viewer',{active:true,role:'viewer'}],
- [p('suppliers','S1'),{active:true}],[p('masters',partId),master(sku)],[p('masters',partId2),master(sku2)],
+ [p('suppliers','S1'),{active:true}],[p('technicians','TECH1'),{active:true}],[p('masters',partId),master(sku)],[p('masters',partId2),master(sku2)],
  [p('balances',partId),{sku,quantity:0,nextSequence:1,reconciled:true}],
  [p('balances',partId2),{sku:sku2,quantity:0,nextSequence:1,reconciled:true}]]);
  let queue=Promise.resolve(),failOnWrite=false;
@@ -23,6 +23,7 @@ function fake(){
      const result=await fn({
        async get(k){read();return copy.get(k)??null},
        async activeBatches(id,limit){read();return [...copy].filter(([k,v])=>k.startsWith(ROOT+'/batches/')&&v.partId===id&&v.quantity>0).map(([,v])=>v).slice(0,limit)},
+       async allBatches(id,limit){read();return [...copy].filter(([k,v])=>k.startsWith(ROOT+'/batches/')&&v.partId===id).map(([,v])=>v).slice(0,limit)},
        create(k,v){write();if(copy.has(k))throw Error('Duplicate document');copy.set(k,v)},
        set(k,v){write();copy.set(k,v)},
        update(k,v){write();if(!copy.has(k))throw Error('Missing document');copy.set(k,{...copy.get(k),...v})}
@@ -109,4 +110,97 @@ test('trusted adapter refuses missing or mismatched Firebase project identity',(
  const db={runTransaction(){}};
  assert.throws(()=>createRecoveryAdminStore({db,projectId:'demo-stores-v3',serverTimestamp:()=>0}));
  assert.throws(()=>createRecoveryAdminStore({db:{...db,projectId:'srisakthi-stores-prod'},projectId:'srisakthi-stores-dev',serverTimestamp:()=>0}));
+});
+const opening=(op='OPEN1',quantity=3,batches=[{quantity:3,inwardDate:'2026-09-01',fixedRatePaise:1200,sourceReference:'COUNT-SHEET-1'}])=>({
+ operationId:op,sku,quantity,batches,source:'physical-count',verified:true,countDate:'2026-12-27',reference:'COUNT-SHEET-1'});
+const techIssue=(op='TECH-I1',qty=2)=>({operationId:op,technicianId:'TECH1',issueDate:'2026-12-27',lines:[{sku,quantity:qty}]});
+const techReturn=(slipId,op='TECH-R1',disposition='Good / Unused',qty=1)=>({operationId:op,technicianId:'TECH1',slipId,sku,quantity:qty,disposition,returnDate:'2026-12-27'});
+const stockQty=f=>f.read(p('balances',partId)).quantity;
+const outstanding=f=>f.entries().filter(([k])=>k.startsWith(ROOT+'/technicianOutstanding/')).map(([,v])=>v);
+test('opening reconciles verified batch count once and preserves historical cost',async()=>{
+ const f=fake();f.delete(p('balances',partId));
+ const r=await postRecoveryOpening(f.store,actor,opening());
+ assert.equal(stockQty(f),3);assert.equal(r.unknownRateQty,0);
+ assert.deepEqual(await postRecoveryOpening(f.store,actor,opening()),{...r,replayed:true});
+ await assert.rejects(postRecoveryOpening(f.store,actor,opening('OPEN2')),/already initialized/);
+ const result=await postRecoveryStockOut(f.store,actor,out('O1',2));
+ assert.equal(result.knownValuePaise,'2400');assert.equal(stockQty(f),1);
+});
+test('opening preserves unknown date/cost and refuses invented FIFO allocation',async()=>{
+ const f=fake();f.delete(p('balances',partId));
+ const r=await postRecoveryOpening(f.store,actor,opening('OPEN1',3,[{quantity:3,inwardDate:null,fixedRatePaise:null,sourceReference:'LEGACY-CHECK'}]));
+ assert.equal(r.unknownDateQty,3);assert.equal(r.unknownRateQty,3);
+ await assert.rejects(postRecoveryStockOut(f.store,actor,out()),/unknown inward dates/);
+ assert.equal(stockQty(f),3);
+});
+test('opening rejects mismatched counts, unverified review, existing history and future dates',async()=>{
+ const f=fake();f.delete(p('balances',partId));
+ await assert.rejects(postRecoveryOpening(f.store,actor,opening('OPEN1',4)),/match verified count/);
+ await assert.rejects(postRecoveryOpening(f.store,actor,{...opening(),verified:false}),/review required/);
+ await assert.rejects(postRecoveryOpening(f.store,actor,{...opening(),source:'new-empty'}),/must be zero/);
+ await assert.rejects(postRecoveryOpening(f.store,actor,opening('OPEN1',3,[{quantity:3,inwardDate:'2026-12-28',fixedRatePaise:1,sourceReference:'COUNT'}])),/after count date/);
+ f.set(p('batches','old'),{partId,quantity:0});
+ await assert.rejects(postRecoveryOpening(f.store,actor,opening()),/Existing batch history/);
+ assert.equal(f.read(p('balances',partId)),undefined);
+});
+test('zero opening requires explicit new-empty initialization',async()=>{
+ const f=fake();f.delete(p('balances',partId));
+ const result=await postRecoveryOpening(f.store,actor,{...opening('EMPTY',0,[]),source:'new-empty'});
+ assert.equal(result.quantity,0);assert.equal(stockQty(f),0);
+ await postRecoveryPurchase(f.store,actor,purchase());assert.equal(stockQty(f),3);
+});
+test('technician issue transfers store stock atomically, retains historical rate, replay safe',async()=>{
+ const f=fake();await postRecoveryPurchase(f.store,actor,purchase());
+ f.set(p('masters',partId),{...master(sku),fixedRatePaise:7000});
+ const r=await postRecoveryTechnicianIssue(f.store,actor,techIssue());
+ assert.equal(r.knownValuePaise,'5000');assert.equal(stockQty(f),1);
+ assert.equal(outstanding(f)[0].quantity,2);assert.equal(outstanding(f)[0].allocations[0].fixedRatePaise,2500);
+ assert.deepEqual(await postRecoveryTechnicianIssue(f.store,actor,techIssue()),{...r,replayed:true});
+ await assert.rejects(postRecoveryTechnicianIssue(f.store,actor,techIssue('TECH-I1',1)),/Operation ID conflict/);
+});
+test('multi-line technician issue refuses whole transfer if second line lacks stock',async()=>{
+ const f=fake();await postRecoveryPurchase(f.store,actor,purchase());
+ await assert.rejects(postRecoveryTechnicianIssue(f.store,actor,{...techIssue(),lines:[{sku,quantity:2},{sku:sku2,quantity:1}]}),/Insufficient stock/);
+ assert.equal(stockQty(f),3);assert.equal(outstanding(f).length,0);
+ await assert.rejects(postRecoveryTechnicianIssue(f.store,actor,{...techIssue(),callId:'C1'}),/General stock only/);
+ f.set(p('technicians','TECH1'),{active:false});
+ await assert.rejects(postRecoveryTechnicianIssue(f.store,actor,techIssue()),/Active technician/);
+});
+test('partial good return restores original batch, consumed only reduces outstanding, no duplicate deduction',async()=>{
+ const f=fake();await postRecoveryPurchase(f.store,actor,purchase());
+ const issue=await postRecoveryTechnicianIssue(f.store,actor,techIssue('TECH-I1',3));
+ const r=await postRecoveryTechnicianReturn(f.store,actor,techReturn(issue.slipId,'R1','Good / Unused',1));
+ assert.equal(r.storeQty,1);assert.equal(r.outstandingQty,2);
+ assert.deepEqual(await postRecoveryTechnicianReturn(f.store,actor,techReturn(issue.slipId,'R1','Good / Unused',1)),{...r,replayed:true});
+ const used=await postRecoveryTechnicianReturn(f.store,actor,techReturn(issue.slipId,'R2','Used / Consumed',2));
+ assert.equal(used.outstandingQty,0);assert.equal(used.storeQty,1);assert.equal(used.consumedQty,2);
+ await assert.rejects(postRecoveryTechnicianReturn(f.store,actor,techReturn(issue.slipId,'R3')),/exceeds outstanding/);
+ const batch=f.entries().find(([k])=>k.startsWith(ROOT+'/batches/'))[1];
+ assert.equal(batch.inwardDate,'2026-10-01');assert.equal(batch.fixedRatePaise,2500);
+});
+test('return rejects mismatched technician, backdated return and unlinked defective intake',async()=>{
+ const f=fake();await postRecoveryPurchase(f.store,actor,purchase());
+ const issue=await postRecoveryTechnicianIssue(f.store,actor,techIssue());
+ const r=techReturn(issue.slipId);
+ await assert.rejects(postRecoveryTechnicianReturn(f.store,actor,{...r,technicianId:'OTHER'}),/Matching outstanding/);
+ await assert.rejects(postRecoveryTechnicianReturn(f.store,actor,{...r,returnDate:'2026-12-26'}),/before issue/);
+ await assert.rejects(postRecoveryTechnicianReturn(f.store,actor,{...r,disposition:'Defective'}),/separate linked workflow/);
+ assert.equal(stockQty(f),1);assert.equal(outstanding(f)[0].quantity,2);
+});
+test('concurrent returns cannot restore or consume more than issue',async()=>{
+ const f=fake();await postRecoveryPurchase(f.store,actor,purchase());
+ const issue=await postRecoveryTechnicianIssue(f.store,actor,techIssue());
+ const r=await Promise.allSettled([
+ postRecoveryTechnicianReturn(f.store,actor,techReturn(issue.slipId,'R1','Good / Unused',2)),
+ postRecoveryTechnicianReturn(f.store,actor,techReturn(issue.slipId,'R2','Used / Consumed',2))]);
+ assert.equal(r.filter(x=>x.status==='fulfilled').length,1);assert.equal(outstanding(f)[0].quantity,0);
+ assert.equal(stockQty(f),3);
+});
+test('return refuses changed historical batch snapshot without modifying either balance',async()=>{
+ const f=fake();await postRecoveryPurchase(f.store,actor,purchase());
+ const issue=await postRecoveryTechnicianIssue(f.store,actor,techIssue());
+ const [k,b]=f.entries().find(([k])=>k.startsWith(ROOT+'/batches/'));
+ f.set(k,{...b,fixedRatePaise:999});
+ await assert.rejects(postRecoveryTechnicianReturn(f.store,actor,techReturn(issue.slipId)),/historical rate mismatch/);
+ assert.equal(stockQty(f),1);assert.equal(outstanding(f)[0].quantity,2);
 });

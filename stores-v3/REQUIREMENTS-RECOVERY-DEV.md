@@ -87,3 +87,39 @@ before new postings; the migration/opening-balance workflow is pending.
   master/supplier audited administration, stock adjustment, technician/defective
   integration and all UI/production acceptance. This is a candidate, NOT a live
   feature or completed Phase 2.
+
+## Increment 3 — opening reconciliation and technician transactions (2026-12-27)
+
+Phase 2 GitHub security workflow completed successfully. Added one-time opening
+reconciliation and general technician issue/return transaction candidates.
+No existing production or development database records have been read or written.
+
+- Opening requires an explicit owner-reviewed count, evidence reference and batch
+  breakdown. Zero opening is explicit. Existing balance, opening marker or batch
+  history blocks reinitialization. Unknown historical date or rate stays null;
+  unknown dates block FIFO until reconciled. This captures review evidence, not
+  independent verification of the physical count/legacy export. Admin review
+  interface and controlled migration remain pending.
+- General technician issue: multi-SKU slip, transactionally reduce store batch
+  balances and create technician outstanding allocations with original FIFO
+  provenance. Retry is idempotent. No customer or call fields. Active technician
+  master required.
+- Good/Unused returns restore original batch and historical valuation; Used/Consumed
+  closes technician quantity only. Return date cannot precede issue. Correct
+  technician/slip/part and sufficient outstanding mandatory. Duplicate return
+  retries are no-ops. Original batch identity/date/rate checked before restore.
+- Defective intake is deliberately NOT enabled by return service. Register old
+  customer part separately linked to consumed quantity (next increment), without
+  restoring the old part into good stock or consuming a new part again.
+- Added openings, technicians, technicianIssues, technicianOutstanding and
+  technicianReturns to isolated candidate admin-read allowlist. Client writes
+  remain denied. Existing deployed rules unchanged.
+- Local selected tests: 131 passed, 0 failed (10 additional tests, 31 recovery
+  tests total, 100 original). Atomic serial fake exercises business contract,
+  not real Admin SDK concurrency. Expanded emulator rule test runs in dev CI.
+- Temporary safety bounds persist: 40 distinct lines, 200 active FIFO batches
+  per SKU, and at most 200 allocated batches across an issue transaction.
+  Scaling and actual SDK/transaction limits must be validated before release.
+  Pending also: audited master management, authenticated server endpoint,
+  emulator SDK/concurrency testing, real migration review, adjustment, defective
+  and claim workflow, reports, UI, restore and whole requirement acceptance.

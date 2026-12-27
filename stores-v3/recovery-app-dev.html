@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>Sri Sakthi Electronics · Stores V3</title>
+<link rel="stylesheet" href="./src/ui/recovery-app.css"></head>
+<body><div id="app"></div><noscript>Enable JavaScript to use this development preview.</noscript>
+<script type="module">
+import {mountRecoveryApp} from './src/ui/recovery-app.mjs';
+import {createDemoClient} from './src/ui/recovery-client.mjs';
+mountRecoveryApp(document.getElementById('app'),createDemoClient());
+</script></body></html>

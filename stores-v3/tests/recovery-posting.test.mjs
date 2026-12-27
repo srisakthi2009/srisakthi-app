@@ -662,3 +662,32 @@ test('SDK timestamp encoder retains seconds and nanoseconds without millisecond 
  const b=await run('backupExport',{pauseId:'TIME',confirmed:true});
  assert.deepEqual(JSON.parse(b.content).records.masters[0].data.createdAt,{$sseTimestamp:[1798358400,123456789]});
 });
+
+import {createRecoveryClient,createDemoClient,rupeesToPaise} from '../src/ui/recovery-client.mjs';
+test('admin part lookup retains code and fixed rate without writing or allowing spoofed input',async()=>{
+ const {run,f}=serverFixture(),before=f.entries();
+ const result=await run('masterLookup',{sku});
+ assert.equal(result.part.sku,sku);assert.equal(result.line.fixedRatePaise,2500);assert.equal(result.available,0);
+ assert.deepEqual(f.entries(),before);
+ await assert.rejects(run('masterLookup',{sku,actor:'admin'}),/Unexpected/);
+ await assert.rejects(run('masterLookup',{sku},'viewer'),/admin/);
+ f.delete(p('balances',partId));assert.equal((await run('masterLookup',{sku})).available,null);
+ f.set(p('masters',partId),{...master(sku),active:false});await assert.rejects(run('masterLookup',{sku}),/Active/);
+});
+test('UI endpoint is development-only and uses exact bearer request with no caller identity',async()=>{
+ const calls=[],fetchImpl=async(...args)=>{calls.push(args);return {ok:true,json:async()=>({ok:true,result:{available:1}})}};
+ assert.throws(()=>createRecoveryClient({projectId:'srisakthi-stores-prod',tokenProvider:()=> 'token',fetchImpl}),/Development/);
+ const noToken=createRecoveryClient({projectId:DEV_PROJECT,tokenProvider:()=>null,fetchImpl});
+ await assert.rejects(noToken.call('masterLookup',{sku}),/Sign in/);assert.equal(calls.length,0);
+ const c=createRecoveryClient({projectId:DEV_PROJECT,tokenProvider:()=> 'token',fetchImpl});
+ assert.deepEqual(await c.call('masterLookup',{sku}),{available:1});
+ assert.equal(calls[0][0],'/api/stores-recovery');assert.equal(calls[0][1].headers.Authorization,'Bearer token');
+ assert.equal(calls[0][1].redirect,'error');assert.deepEqual(JSON.parse(calls[0][1].body),{action:'masterLookup',input:{sku}});
+});
+test('sample UI cannot post and exact decimal fixed-rate conversion rejects malformed input',async()=>{
+ const c=createDemoClient(),result=await c.call('masterLookup',{sku:'0001'});
+ assert.equal(result.part.sku,'0001');assert.equal(result.line.fixedRatePaise,24000);
+ await assert.rejects(c.call('stockOut',{}),/read-only/);
+ assert.equal(rupeesToPaise('25.50'),2550);assert.equal(rupeesToPaise('0.01'),1);assert.equal(rupeesToPaise('',{optional:true}),null);
+ for(const bad of ['1e3','25.123','-1','NaN',' 1'])assert.throws(()=>rupeesToPaise(bad));
+});

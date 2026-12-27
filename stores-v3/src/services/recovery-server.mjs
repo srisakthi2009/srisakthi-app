@@ -2,6 +2,8 @@
 // Factory inputs are deployment configuration, never request body values.
 // No server listener, hosting, live Firebase access or production restore.
 import * as posting from './recovery-posting.mjs';
+import {normalizeSku,partDocumentId} from './part-model.mjs';
+import {resolvePurchaseLine,validateRecoveryPart} from './recovery-stock-model.mjs';
 import {buildRecoveryReport,selectRecoveryReport,recoveryReportCSV} from './recovery-report-model.mjs';
 import {buildRecoveryAssetReport,filterRecoveryAssetRows} from './recovery-asset-report.mjs';
 import {previewRecoveryImport,executeRecoveryImport,recoveryImportTemplate} from './recovery-import-model.mjs';
@@ -112,6 +114,18 @@ export function createRecoveryServer({auth,db,serverTimestamp,Timestamp,now=()=>
   if(own(actions,action)){const [post,fields]=actions[action];checkKeys(input,fields);return post(store,actor,input);}
   if(action==='backupPause')return pauseChange(actor,input,true);
   if(action==='backupResume')return pauseChange(actor,input,false);
+  if(action==='masterLookup'){
+   checkKeys(input,['sku']);const sku=normalizeSku(input.sku),partId=partDocumentId(sku);
+   return store.runTransaction(async tx=>{
+    await posting.assertRecoveryAdmin(tx,actor,{allowPaused:true});
+    const master=await tx.get(posting.ROOT+'/masters/'+partId);
+    if(!master||master.active!==true||master.sku!==sku)fail('Active matching part required');
+    const data=validateRecoveryPart(master),line=resolvePurchaseLine(master,{sku,quantity:1});
+    const balance=await tx.get(posting.ROOT+'/balances/'+partId);
+    if(balance&&(balance.sku!==sku||balance.reconciled!==true||!Number.isSafeInteger(balance.quantity)||balance.quantity<0))fail('Invalid part balance');
+    return {part:data,line,available:balance?.quantity??null};
+   });
+  }
   if(action==='dashboard'||action==='stockReport'){
    checkKeys(input,action==='dashboard'?[]:['id','filters','csv']);
    const snapshot=await read(actor,REPORT_COLLECTIONS),report=buildRecoveryReport({...fromRecords(snapshot.records),complete:true,asOf:snapshot.asOf});

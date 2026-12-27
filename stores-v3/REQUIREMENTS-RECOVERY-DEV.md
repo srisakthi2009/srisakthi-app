@@ -355,3 +355,30 @@ and Firebase SDK integration remain pending.
 - Next 9B: actual UI workflows and API wiring, native XLSX, audited master
   editing/deactivation, complete report/export, and R01–R48 acceptance mapping.
   Real development emulator/SDK and deployment review precede any live pilot.
+
+## Phase 9B1 — Responsive Stores application UI candidate (27 Dec 2026 IST)
+
+- Separate, sample-only Navy & Gold preview with desktop sidebar, horizontally
+  scrollable mobile navigation, inventory dashboard (8 metrics including all
+  three 45+ aging drilldowns), alerts, report filters/CSV export, and part/
+  supplier/technician creation. Uses approved 13 product groups and text SKUs.
+- Purchase/inward multi-line fixed-rate lookup, quantity-based reviewed lines,
+  stock OUT with server FIFO, and verified opening (one batch or zero). Explicit
+  review/confirmation, same operation ID on retry, no automatic retry. Exact
+  decimal rupee-to-paise conversion. CSV template/preview/confirm interface
+  targets the prior server contract; unavailable in disconnected sample mode.
+- Dev-only injected bearer client and admin-only read-only part lookup server
+  action, no deployed endpoint, no Firebase access, no default live connection.
+  Sample HTML blocks all writes. Real login/token provider and trusted HTTPS
+  route not wired; preview requires module-capable HTTP server.
+- 270 local pure/model/fake-server tests passed, 0 failed (8 selected suites,
+  including 3 new lookup/client/sample tests; broader selection than 9A).
+  Syntax checks passed. Desktop 1440px/mobile 390px and simulated retry browser
+  checks added to the existing CI browser runner; local Chromium executable
+  unavailable, so browser checks are pending GitHub Actions.
+- Not release ready: technician issue/return, defective/CN, adjustment, tools
+  and uniforms, backup/recovery, drilldowns, master edit/deactivation, native
+  XLSX, actual logo, full ledger UI and real emulator/live integration pending.
+  SS monogram is a placeholder. Review state not durable across page reload;
+  verify server ledger before restarting uncertain postings. No main,
+  production, invoice, CRM or paid-service changes.

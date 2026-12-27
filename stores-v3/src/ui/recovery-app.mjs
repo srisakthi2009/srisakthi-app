@@ -28,7 +28,7 @@ const num=(v,label,min=0,max=1e6)=>{if(!/^\d+$/.test(v))throw Error(label+' must
 const todayISO=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const download=(name,text,type='text/csv;charset=utf-8')=>{const a=$('a'),url=URL.createObjectURL(new Blob([text],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 const excelDownload=(name,rows)=>download(name,reportRecoveryXlsx(rows),XLSX_MIME);
-const navItems=[['dashboard','Dashboard'],['masters','Part & Other Masters'],['masterMaintenance','Master Maintenance'],['purchase','Purchase / Inward'],['opening','Opening Stock'],['stockOut','Stock OUT'],['ledger','Stock Ledger'],['reports','Stock & Aging Reports'],['import','Excel / CSV Import'],['technicians','Technician'],['defective','Defective & CN'],['adjustment','Stock Adjustment'],['assets','Tools & Uniforms'],['backup','Backup & Recovery']];
+const navItems=[['dashboard','Dashboard'],['masters','Part & Other Masters'],['masterMaintenance','Master Maintenance'],['purchase','Purchase / Inward'],['opening','Opening Stock'],['stockOut','Stock OUT'],['ledger','Stock Ledger'],['audit','Operation Audit'],['reports','Stock & Aging Reports'],['import','Excel / CSV Import'],['technicians','Technician'],['defective','Defective & CN'],['adjustment','Stock Adjustment'],['assets','Tools & Uniforms'],['backup','Backup & Recovery']];
 const reportCols=[['sku','Part Code'],['name','Description'],['brand','Brand'],['category','Product Group'],['quantity','Qty'],['stockDate','Date'],['days','Days'],['ageBucket','Aging'],['fixedRatePaise','Rate',amountText],['valuePaise','Value',amountText],['reference','Reference'],['technicianId','Technician']];
 export function mountRecoveryApp(root,client){
  if(!root||!['demo','development'].includes(client?.mode)||typeof client.call!=='function')throw Error('Invalid app configuration');
@@ -49,7 +49,7 @@ export function mountRecoveryApp(root,client){
  async function go(key){
   if(busy)return;if(reviewPending&&!demo&&!confirm('Leave this reviewed entry? If a save was attempted, verify the ledger and operation ID before starting a new entry.'))return;reviewPending=false;active=key;page++;main.replaceChildren();for(const [id,b] of buttons)b.setAttribute('aria-current',id===key?'page':'false');
   try{
-   if(key==='dashboard')await dashboard(page);else if(key==='reports')await reports(page);else if(key==='masters')masters();else if(key==='masterMaintenance')masterMaintenance();else if(key==='ledger')ledger();else if(key==='purchase')purchase();else if(key==='opening')opening();else if(key==='stockOut')stockOut();else if(key==='import')csvImport();else if(key==='technicians')technicians();else if(key==='defective')defective();else if(key==='adjustment')adjustment();else if(key==='assets')assets();else if(key==='backup')backup();else pending(key);
+   if(key==='dashboard')await dashboard(page);else if(key==='reports')await reports(page);else if(key==='masters')masters();else if(key==='masterMaintenance')masterMaintenance();else if(key==='ledger')ledger();else if(key==='audit')operationAudit();else if(key==='purchase')purchase();else if(key==='opening')opening();else if(key==='stockOut')stockOut();else if(key==='import')csvImport();else if(key==='technicians')technicians();else if(key==='defective')defective();else if(key==='adjustment')adjustment();else if(key==='assets')assets();else if(key==='backup')backup();else pending(key);
   }catch(e){main.append($('p',e.message,'error'));}
  }
  function pending(key){title(navItems.find(([k])=>k===key)[1],'Further workflow integration');const p=panel('Interface pending','The server model exists; this screen is not enabled in this increment.');p.classList.add('pending');main.append(p);}
@@ -129,9 +129,9 @@ export function mountRecoveryApp(root,client){
   }
   kind.i.addEventListener('change',render);render();
  }
- function lookup(container){
-  const row=$('div',undefined,'lookup'),sku=field('Part Code','sku','text',{placeholder:demo?'Try 0001':'Enter part code'}),info=$('div','Search the Part Code to load stored details.','readout');let found=null,seq=0;
-  const find=button('Find Part',async()=>{const n=++seq;found=null;info.textContent='Finding part…';try{const r=await client.call('masterLookup',{sku:sku.i.value});if(n!==seq)return;found=r;sku.i.value=r.part.sku;info.textContent=r.part.name+' · '+r.part.brand+' · '+r.part.category+' · Fixed rate '+amountText(r.part.fixedRatePaise)+' · Available '+(r.available??'Unreconciled');}catch(e){if(n===seq)info.textContent=e.message}},'primary');
+ function lookup(container,{oldPart=false}={}){
+  const row=$('div',undefined,'lookup'),sku=field('Part Code','sku','text',{placeholder:demo?(oldPart?'Try OLD/0001':'Try 0001'):'Enter part code'}),info=$('div','Search the Part Code to load stored details.','readout');let found=null,seq=0;
+  const find=button('Find Part',async()=>{const n=++seq;found=null;info.textContent='Finding part…';try{const r=await client.call(oldPart?'oldPartLookup':'masterLookup',{sku:sku.i.value});if(n!==seq)return;found=r;sku.i.value=r.part.sku;info.textContent=r.part.name+' · '+r.part.brand+' · '+r.part.category+' · Fixed rate '+amountText(r.part.fixedRatePaise)+(oldPart?' · '+(r.part.active?'Active master':'Inactive master · defective intake only'):' · Available '+(r.available??'Unreconciled'));}catch(e){if(n===seq)info.textContent=e.message}},'primary');
   sku.i.addEventListener('input',()=>{seq++;found=null;info.textContent='Search again to load the selected part.'});row.append(sku.l,find);container.append(row,info);
   return {sku:sku.i,require:()=>{if(!found||normalizeSku(sku.i.value)!==found.part.sku)throw Error('Find the matching part before reviewing');return found;},reset:()=>{sku.i.value='';found=null;seq++;info.textContent='Search the Part Code to load stored details.'}};
  }
@@ -236,13 +236,26 @@ export function mountRecoveryApp(root,client){
   'Credit Note Adjusted':[textField('CN adjustment reference','cnAdjustmentReference')],
   'Closed':[['Physical disposition','disposition','select',{values:['company retained','returned to store','returned to technician','documented disposal']}],textField('Disposition reference','dispositionReference')]
  };
+ function exportLoaded(parent,label,rows,status){
+  for(const ext of ['csv','xlsx']){
+   const b=button('Export '+label+' '+(ext==='csv'?'CSV':'Excel'),()=>{try{const name='SSE-'+(demo?'demo-':'dev-')+label+'.'+ext;if(ext==='csv')download(name,recoveryReportCSV(rows));else excelDownload(name,rows);}catch(e){if(status)message(status,e.message,'error');else parent.append($('p',e.message,'error'));}});
+   b.disabled=!rows.length;parent.append(b);
+  }
+ }
+ function localHistory(parent,rows,cols,label,{searchFields,filterField,filterLabel='Status'}={}){
+  const f=$('div',undefined,'toolbar'),out=$('div'),status=feedback(parent),q=field('Search records','historySearch','search',{required:false}),filter=filterField?field(filterLabel,'historyFilter','select',{required:false,values:[['','All'],...new Set(rows.map(r=>r[filterField]).filter(v=>typeof v==='string'&&v))]}):null;
+  f.append(q.l);if(filter)f.append(filter.l);parent.append(f,out);
+  const refresh=()=>{const query=q.i.value.trim().toLowerCase(),filtered=rows.filter(r=>(!filter?.i.value||r[filterField]===filter.i.value)&&(!query||(searchFields??Object.keys(r)).some(k=>String(r[k]??'').toLowerCase().includes(query))));
+   out.replaceChildren(table(filtered,cols));exportLoaded(out,label,filtered,status);message(status,filtered.length+' matching records · export uses loaded rows');};
+  q.i.addEventListener('input',refresh);filter?.i.addEventListener('change',refresh);refresh();
+ }
  function defective(){
   title('Defective Management & Credit Note','Only customer-replaced OLD parts; no second deduction of good stock. Credit notes are evidence, not cash postings.');
   workflowTabs([
    ['Receive old defective part',async body=>{
     const rows=await rowsFor('consumption'),f=workflowForm(body,'Linked defective intake','Select a previously consumed return. Server checks linked quantity and identifies old part separately.');
     const sel=chooseRows(f,'Consumed return','consumptionId',rows,'returnId',r=>r.returnId+' · '+r.technicianId+' · '+r.sku+' · Qty '+r.quantity);
-    const l=lookup(f),i=formBuilder(f,[qtyField,dateField('Arrival date','arrivalDate'),textField('Warranty type','warrantyType'),textField('Condition','condition'),textField('Receipt reference','reference'),optionalText('Expected claim (₹)','expectedClaim'),noteField]);
+    const l=lookup(f,{oldPart:true}),i=formBuilder(f,[qtyField,dateField('Arrival date','arrivalDate'),textField('Warranty type','warrantyType'),textField('Condition','condition'),textField('Receipt reference','reference'),optionalText('Expected claim (₹)','expectedClaim'),noteField]);
     review(f,'defectiveIntake',()=>{const r=sel.get(),{expectedClaim,...v}=values(i),quantity=num(v.quantity,'Quantity',1);if(quantity>r.quantity)throw Error('Exceeds consumed quantity');return {...v,quantity,consumptionId:r.returnId,technicianId:r.technicianId,source:'customer-replaced-old-part',oldSku:l.require().part.sku,expectedClaimPaise:rupeesToPaise(expectedClaim,{optional:true})};},f);
     f.addEventListener('saved',()=>{l.reset();sel.i.replaceChildren(new Option('Refresh this tab after posting',''));sel.i.disabled=true;});
    }],
@@ -255,7 +268,19 @@ export function mountRecoveryApp(root,client){
     review(f,'defectiveStatus',()=>{const r=sel.get(),to=next.i.value;if(!nextClaimStatuses(r.status).includes(to))throw Error('Invalid next status');const details=values(evidence);if(to==='Credit Note Received')details.receivedCreditPaise=rupeesToPaise(details.receivedCreditPaise);return {...values(i),claimId:r.claimId,expectedRevision:r.revision,to,details};},f);
     f.addEventListener('saved',()=>{sel.i.replaceChildren(new Option('Refresh this tab after posting',''));next.i.replaceChildren(new Option('Refresh claim',''));dynamic.replaceChildren();});
    }],
-   ['Claim register',async body=>{const rows=await rowsFor('claims'),p=panel('Defective claim register');p.append(table(rows,[['claimId','Claim'],['oldSku','Old part'],['quantity','Qty'],['status','Status'],['physicalLocation','Location'],['expectedClaimPaise','Expected CN',amountText],['receivedCreditPaise','Actual CN',amountText]]));body.append(p);}]
+   ['Claim register',async body=>{
+    const rows=await rowsFor('claims'),p=panel('Defective & credit note register');body.append(p);
+    localHistory(p,rows,[['claimId','Claim'],['oldSku','Old part'],['issuedSku','Issued part'],['technicianId','Technician'],['quantity','Qty'],['arrivalDate','Arrival'],['status','Status'],['physicalLocation','Location'],['lastStatusDate','Last update'],['reference','Receipt ref'],['srNumber','SR'],['dprNumber','DPR'],['cnNumber','CN number'],['cnDate','CN date'],['expectedClaimPaise','Expected CN',amountText],['receivedCreditPaise','Actual CN',amountText],['outcome','Outcome']],'claims',{filterField:'status'});
+   }],
+   ['Claim timeline',async body=>{
+    const rows=await rowsFor('claims'),p=panel('Claim timeline','Revision order and evidence. Expected and actual credit remain distinct.');body.append(p);
+    const sel=chooseRows(p,'Claim','timelineClaim',rows,'claimId',r=>r.claimId+' · '+r.oldSku+' · '+r.status),out=$('div'),st=feedback(p);let rev=0;
+    sel.i.addEventListener('change',()=>{rev++;out.replaceChildren();message(st,'Load selected claim history.');});
+    p.append(button('Load claim history',async()=>{const seq=++rev;out.replaceChildren();message(st,'Loading…');try{const r=await client.call('claimTimeline',{claimId:sel.get().claimId});if(seq!==rev)return;
+     const cols=[['revision','Revision'],['eventDate','Business date'],['postedAt','Posted UTC'],['from','From'],['to','To'],['actor','Admin'],['operationId','Operation'],['remarks','Remarks'],['receiptReference','Receipt ref'],['expectedClaimPaise','Expected CN',amountText],['verificationReference','Verification'],['srNumber','SR'],['dprNumber','DPR'],['dprDate','DPR date'],['boxNumber','Box'],['courier','Courier'],['awb','AWB'],['companyReceiptReference','Company receipt'],['warrantyDecisionReference','Warranty decision'],['rejectionReason','Rejection reason'],['cnNumber','CN'],['cnDate','CN date'],['receivedCreditPaise','Actual CN',amountText],['cnVerificationReference','CN verification'],['cnAdjustmentReference','CN adjustment'],['disposition','Disposition'],['dispositionReference','Disposition ref']];
+     out.replaceChildren(table(r.rows,cols));exportLoaded(out,'claim-timeline',r.rows,st);message(st,r.rows.length+' history records');
+    }catch(e){if(seq===rev)message(st,e.message,'error');}},'primary'),out);
+   }]
   ]);
  }
  function adjustment(){
@@ -271,7 +296,7 @@ export function mountRecoveryApp(root,client){
       if(v.reason==='Damaged Store Stock'){const b=batches.find(b=>b.batchId===batch.i.value&&b.sku===r.part.sku);if(!b||b.quantity<expectedQuantity-physicalQuantity)throw Error('Select matching damaged batch with sufficient quantity');out.affectedBatchId=b.batchId;}return out;},f);
     f.addEventListener('saved',l.reset);
    }],
-   ['Adjustment history',async body=>{const rows=await rowsFor('adjustments'),p=panel('Adjustment audit history');p.append(table(rows,[['adjustmentId','ID'],['sku','Part Code'],['reason','Reason'],['before','Before'],['physical','Counted'],['delta','Difference'],['evidence','Evidence'],['remarks','Remarks'],['actor','Admin'],['countDate','Date']]));body.append(p);}]
+   ['Adjustment history',async body=>{const rows=await rowsFor('adjustments'),p=panel('Adjustment audit history');body.append(p);localHistory(p,rows,[['adjustmentId','ID'],['sku','Part Code'],['reason','Reason'],['before','Before'],['physical','Counted'],['delta','Difference'],['evidence','Evidence'],['remarks','Remarks'],['actor','Admin'],['operationId','Operation'],['countDate','Date']],'adjustments',{filterField:'reason',filterLabel:'Reason'});}]
   ]);
  }
  function assets(){
@@ -352,9 +377,18 @@ export function mountRecoveryApp(root,client){
    const i=formBuilder(f,[...defs,['State','active','select',{values:[['true','Active'],['false','Inactive']],value:String(r.active)}],textField('Change reason','reason')]);
    review(f,'masterUpdate',()=>{const {active,reason,rate,...record}=values(i);if(k==='masters'){record.minStock=num(record.minStock,'Minimum');record.maxStock=num(record.maxStock,'Maximum');record.reorderLevel=num(record.reorderLevel,'Reorder');record.fixedRatePaise=rupeesToPaise(rate);validateRecoveryPart(record);}return {kind:k,key:r.sku??r.id,expectedRevision:r.revision,active:active==='true',reason,record};},f,[kind.i,q.i,...out.querySelectorAll('button,select')]);
    f.addEventListener('saved',()=>{for(const el of f.querySelectorAll('input,select,button'))el.disabled=true;f.append($('p','Refresh master search before another change.','notice'));});
-   const audit=$('div');detail.append(button('View audit history',async()=>{try{const {rows}=await client.call('masterAudit',{kind:k,key:r.sku??r.id});audit.replaceChildren(table(rows,[['revision','Revision'],['action','Action'],['reason','Reason'],['actor','Admin'],['operationId','Operation']]),...rows.filter(x=>x.before&&x.after).map(r=>$('pre',JSON.stringify({revision:r.revision,before:r.before,after:r.after},null,2),'review')));}catch(e){audit.replaceChildren($('p',e.message,'error'));}}),audit);
+   const audit=$('div');detail.append(button('View audit history',async()=>{try{const {rows}=await client.call('masterAudit',{kind:k,key:r.sku??r.id});audit.replaceChildren(table(rows,[['revision','Revision'],['action','Action'],['reason','Reason'],['actor','Admin'],['postedAt','Posted UTC'],['operationId','Operation']]),...rows.filter(x=>x.before&&x.after).map(r=>$('pre',JSON.stringify({revision:r.revision,before:r.before,after:r.after},null,2),'review')));exportLoaded(audit,'master-history',rows.map(x=>({kind:x.kind,id:x.id,revision:x.revision??0,action:x.action,reason:x.reason??'',actor:x.actor,postedAt:x.postedAt,operationId:x.operationId,before:x.before?JSON.stringify(x.before):'',after:x.after?JSON.stringify(x.after):''})));}catch(e){audit.replaceChildren($('p',e.message,'error'));}}),audit);
   }
   load();
+ }
+ function operationAudit(){
+  title('Operation Audit','Committed Stores operations only. Posted dates are UTC; this is not a login or failed-attempt log.');
+  const p=panel('Find committed operation'),f=$('div',undefined,'toolbar'),out=$('div'),st=feedback(p);main.append(p);
+  const inputs={};for(const [label,name,type] of [['Operation ID / result','search','text'],['Admin UID','actor','text'],['Posted from (UTC)','from','date'],['Posted to (UTC)','to','date']]){const x=field(label,name,type,{required:false});f.append(x.l);inputs[name]=x.i;}
+  const type=field('Operation type','type','select',{required:false,values:[['','All'],...['masterCreate','masterUpdate','opening','purchase','stockOut','technicianIssue','technicianReturn','defectiveIntake','defectiveStatus','stockAdjustment','assetRegister','assetReceive','assetIssue','assetReturn']]});f.append(type.l);inputs.type=type.i;
+  let rev=0;async function load(){const n=++rev;out.replaceChildren();message(st,'Loading…');try{const r=await client.call('operationAudit',{filters:values(inputs)});if(n!==rev)return;out.replaceChildren(table(r.rows,[['postedAt','Posted UTC'],['operationId','Operation ID'],['type','Type'],['actor','Admin'],['result','Committed result']]));exportLoaded(out,'operations',r.rows,st);message(st,r.rows.length+' matching operations');}catch(e){if(n===rev)message(st,e.message,'error');}}
+  for(const i of Object.values(inputs))i.addEventListener('input',()=>{rev++;out.replaceChildren();message(st,'Apply filters to refresh.');});
+  f.append(button('Apply filters',load,'primary'));p.append(f,out);load();
  }
  function ledger(){
   title('Stock Ledger & Purchase History','Business-date view, not posting order. Values use posted historical rates; current description/brand/group are labelled separately.');

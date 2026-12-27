@@ -1,3 +1,5 @@
+import {filterOperationAudit} from '../services/recovery-audit-model.mjs';
+import {DEFECTIVE_STATUSES} from '../services/recovery-workflow-contract.mjs';
 // Browser-side development API adapter. No Firebase admin credentials, no
 // global token storage. Host must supply a verified DEV Firebase login token.
 // No default live connection: sample app uses createDemoClient.
@@ -31,6 +33,17 @@ export function createDemoClient(){
   if(action==='masterDirectory'){
    const groups={masters:DEMO_SNAPSHOT.masters.map(m=>({...validateRecoveryPart({...m,maxStock:30,location:'Demo rack A1',fixedRatePaise:DEMO_SNAPSHOT.batches.find(x=>x.sku===m.sku&&x.fixedRatePaise!==null)?.fixedRatePaise??10000}),revision:0})),suppliers:[{id:'DEMO-S1',name:'Demo supplier',phone:'',address:'',active:true,revision:0}],technicians:[{...demoRows.technicians[0],phone:'',revision:0}]};
    if(!Object.hasOwn(groups,input.kind))fail('Unknown master kind');const q=(input.search??'').toLowerCase();return {rows:structuredClone(groups[input.kind].filter(r=>!q||[r.sku,r.id,r.name,r.brand,r.category].some(v=>String(v??'').toLowerCase().includes(q))))};
+  }
+  if(action==='oldPartLookup'){
+   const sku=normalizeSku(input.sku);if(sku==='OLD/0001')return {part:{sku,name:'Demo old cover',brand:'Haier',category:'Washing Machine',active:false,fixedRatePaise:15000}};
+   const m=DEMO_SNAPSHOT.masters.find(x=>x.sku===sku);if(!m)fail('Matching old-part master required');
+   return {part:{sku,name:m.name,brand:m.brand,category:m.category,active:m.active,fixedRatePaise:DEMO_SNAPSHOT.batches.find(b=>b.sku===sku&&b.fixedRatePaise!==null)?.fixedRatePaise??null}};
+  }
+  if(action==='operationAudit')return {rows:filterOperationAudit([{operationId:'DEMO-OP1',type:'purchase',actor:'demo',postedAt:'2026-12-20T08:00:00.000000000Z',result:JSON.stringify({receiptId:'DEMO-RECEIPT',lineCount:1})}],input.filters)};
+  if(action==='claimTimeline'){
+   const claim=demoRows.claims.find(r=>r.claimId===input.claimId);if(!claim)fail('Claim not found');
+   const statuses=DEFECTIVE_STATUSES.slice(0,DEFECTIVE_STATUSES.indexOf(claim.status)+1).filter(s=>s!=='Warranty Rejected');
+   return {rows:statuses.map((to,revision)=>({claimId:claim.claimId,oldSku:claim.oldSku,revision,eventDate:claim.arrivalDate,postedAt:null,from:statuses[revision-1]??null,to,actor:'demo',operationId:'DEMO-E'+revision,remarks:'Synthetic sample event',expectedClaimPaise:revision===0?claim.expectedClaimPaise:null}))};
   }
   if(action==='masterAudit')return {rows:[]};
   if(action==='ledgerReport'){

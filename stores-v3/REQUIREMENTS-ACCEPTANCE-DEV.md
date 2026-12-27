@@ -1,7 +1,7 @@
-# Stores V3 R01–R48 acceptance tracking — Phase 9C2
+# Stores V3 R01–R48 acceptance tracking — Phase 9C3
 27 December 2026 IST. Owner-approved final baseline in the requirements recovery record, including later controlling decisions (R38/39/41/46). This is a **development evidence register**, not a signed acceptance or a release percentage. Each candidate still needs actual DEV end-to-end, emulator/SDK, permission and Android acceptance before final release.
 
-Key: **Candidate** = implementation and relevant local/model or synthetic UI evidence available; **Partial** = known remaining scope; **Deferred** = intentionally out of admin-only/Stores-only scope. Test evidence names describe test families, not independently certified tests. Phase 9C1 GitHub workflow passed; Phase 9C2 browser CI pending at checkpoint. No live writes/deployment/production changes.
+Key: **Candidate** = implementation and relevant local/model or synthetic UI evidence available; **Partial** = known remaining scope; **Deferred** = intentionally out of admin-only/Stores-only scope. Test evidence names describe test families, not independently certified tests. Phase 9C2 GitHub workflow passed; Phase 9C3 browser CI pending at checkpoint. No live writes/deployment/production changes.
 
 | ID | Requirement / controlling owner decision | Status | Existing development evidence and remaining work |
 |---|---|---|---|
@@ -19,9 +19,9 @@ Key: **Candidate** = implementation and relevant local/model or synthetic UI evi
 | R12 | General stock issue only (R39 supersedes call-wise) | Candidate | postRecoveryTechnicianIssue and FIFO tests; no customer/call fields; UI multi-line. |
 | R13 | Good/unused return | Candidate | linked slip return original batch/rate and partial quantity checks; UI custody selection. |
 | R14 | Used/consumed return | Candidate | linked consumed disposition no store addition; ledger zero delta; tests. |
-| R15 | Customer replaced defective only (R41) | Partial | linked consumed return/old master, separate claim stock; old inactive-part lookup and complete claim history UI remain. |
+| R15 | Customer replaced defective only (R41) | Partial | linked consumed return/old master, separate claim stock; old inactive-part lookup restricted to intake, claim timeline and CSV/XLSX; actual DEV workflow acceptance pending. |
 | R16 | Technician outstanding detail | Candidate | outstanding quantities by slip and technician, report with issue-date aging/value; per-technician filter/export. |
-| R17 | Defective/CN lifecycle | Candidate | 17 statuses, revision/evidence/transition tests and dynamic UI; full event timeline view pending. |
+| R17 | Defective/CN lifecycle | Candidate | 17 statuses, revision/evidence/transition tests and dynamic UI; revision/provenance-checked event timeline and evidence export; actual DEV acceptance pending. |
 | R18 | Available stock qty/value | Candidate | buildRecoveryReport and dashboard metric, historical rates + unknown quantities. |
 | R19 | Technician stock qty/value | Candidate | technician custody report and dashboard, no double-count. |
 | R20 | Defective/CN qty/value | Candidate | separate physical store defective qty/value and pending expected/received credit metrics. |
@@ -31,25 +31,25 @@ Key: **Candidate** = implementation and relevant local/model or synthetic UI evi
 | R24 | Zero/low/reorder/aging warning | Candidate | report model stock alerts and 31–44 warning buckets; filterable reports, unknown stock explicit. |
 | R25 | Current/aging export | Partial | CSV/XLSX exact loaded rows, batch reference, date, remaining quantity, historical cost; actual DEV and Excel acceptance pending. |
 | R26 | Technician stock report/export | Partial | filtered exact-loaded CSV/XLSX; actual DEV and Excel acceptance pending. |
-| R27 | Defective/CN report/export | Partial | distinct reports, filters and CSV/XLSX; full timeline and actual acceptance pending. |
+| R27 | Defective/CN report/export | Partial | distinct reports, filters and CSV/XLSX; claim register and revision-checked timeline CSV/XLSX; actual DEV acceptance pending. |
 | R28 | Tools/uniforms company assets | Partial | asset register/receive/issue/return/damage/loss, serial guard, separate asset register, outstanding and activity CSV/XLSX exports; actual DEV acceptance pending. |
 | R29 | Part spreadsheet import | Partial | CSV/XLSX header/preview/confirm and text SKU, text-formatted Excel template; actual DEV and Excel acceptance pending. |
 | R30 | Active admin email/password and isolation | Partial | trusted DEV token+membership checks, mock and isolated rule tests; actual login/endpoint not deployed. |
 | R31 | Web and Android | Partial | responsive web demo browser tests, updated APK not built. |
-| R32 | Login/transaction audit | Partial | immutable operation, ledger and revisioned master audit; login-specific audit, timestamp/operation search and full timeline pending. |
+| R32 | Login/transaction audit | Partial | immutable operation, ledger and revisioned master audit; committed operation UTC timestamp/ID/actor/type/date filters, claim timeline and master before/after exports; login and failed-attempt audit not implemented, real DEV verification pending. |
 | R33 | Private backup / verified recovery | Partial | snapshot checksum, reconciliation, isolated memory rehearsal, manual backup screen; actual Firestore restore untested. |
 | R34 | Additional staff accounts | Deferred | Owner R46 admin-only; no new roles or access. |
 | R35 | Invoice/CRM integration | Deferred | Explicit separate module; no integration or writes. |
 | R36 | Exact 13 Product Groups | Candidate | shared PRODUCT_GROUPS and validation, browser group dropdown test; exact approved spellings. |
-| R37 | Unique Part Code autofill | Partial | masterLookup automatic brand/description/group/fixed rate; quantity-only part line; inactive old-part lookup remains. |
+| R37 | Unique Part Code autofill | Partial | masterLookup automatic brand/description/group/fixed rate; quantity-only part line; separate inactive old-part lookup for linked defective intake; actual DEV acceptance pending. |
 | R38 | Fixed-rate purchase | Partial | snapshot preserves rate and future changes only; invoice tax/actual-cost caveat; Excel inward candidate, followed by actual acceptance. |
 | R39 | General stock technician issue | Candidate | no call/customer data; multi-line custody with FIFO and actor. |
-| R40 | Good/used/defective return | Partial | good/used and separate old-part intake; inactive old-part lookup and end-to-end linking acceptance pending. |
-| R41 | Customer replaced defective only | Partial | source/consumption linkage, no second good stock deduction, CN transition evidence; full timeline and inactive old-part lookup pending. |
+| R40 | Good/used/defective return | Partial | good/used and separate old-part intake; restricted inactive old-part lookup and linked intake implemented; end-to-end DEV acceptance pending. |
+| R41 | Customer replaced defective only | Partial | source/consumption linkage, no second good stock deduction, CN transition evidence; claim timeline with CN evidence and old-part lookup implemented; actual DEV acceptance pending. |
 | R42 | Admin adjustment + reason/audit | Candidate | reason, evidence, stale balance, identified damage and audit/ledger. |
 | R43 | Dashboard and aging reports | Partial | approved 10 reports, eight main metrics, fixed-rate snapshots, click/filter exact-loaded CSV/XLSX; real data verification pending. |
 | R44 | Tools and uniforms | Partial | separate asset workflows and statement, asset register, outstanding and activity CSV/XLSX; actual DEV acceptance pending. |
-| R45 | Excel/CSV import/export | Partial | five Excel/CSV import types, text templates, preview/confirm, stock/ledger/asset exports, input limits; legacy .xls omitted and full audit/history coverage and real Excel/DEV acceptance pending. |
+| R45 | Excel/CSV import/export | Partial | five Excel/CSV import types, text templates, preview/confirm, stock/ledger/asset exports, input limits; audit, claims, master and adjustment history exports added; legacy .xls omitted; login audit and real Excel/DEV acceptance pending. |
 | R46 | Admin only | Partial | server auth+authorization and deny-client rules, no direct writes; actual DEV deployed endpoint and real login/unauthorized checks pending. |
 | R47 | Daily manual backup and verified restore | Partial | pause, export, saved checksum verification, resume and session due state; independent copy, persistent reminder, actual isolated Firestore restore and verified recovery pending. |
 | R48 | Desktop/mobile design and complete testing | Partial | navy/gold demo, responsive Chromium tests, R01–R48 tracking; approved logo, Android, live DEV, complete requirement acceptance and release approval pending. |

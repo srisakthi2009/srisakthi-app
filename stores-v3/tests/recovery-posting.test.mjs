@@ -779,3 +779,51 @@ test('ledger API admin-only filtered export, demo reads and no update write',asy
  await assert.rejects(run('ledgerReport',{},'viewer'),/admin/);await assert.rejects(run('ledgerReport',{filters:{collection:'members'}}),/Unexpected/);
  const demo=createDemoClient();assert.equal((await demo.call('masterDirectory',{kind:'masters',search:'0001'})).rows.length,1);assert.equal((await demo.call('ledgerReport',{filters:{type:'purchase'}})).rows.length,1);await assert.rejects(demo.call('masterUpdate',{}),/read-only/);
 });
+
+import {buildOperationAudit,filterOperationAudit,recoveryAuditTimestamp} from '../src/services/recovery-audit-model.mjs';
+test('old inactive part lookup is separate, restricted to exact matching master, permits linked intake without good-stock changes',async()=>{
+ const {run,f}=serverFixture(),before=f.entries();
+ f.set(p('masters',partId2),{...master(sku2),active:false});
+ const snapshot=f.entries(),r=await run('oldPartLookup',{sku:sku2});
+ assert.equal(r.part.sku,sku2);assert.equal(r.part.active,false);assert.equal(r.part.fixedRatePaise,2500);assert(!('available' in r));assert(!('line' in r));assert.deepEqual(f.entries(),snapshot);
+ await assert.rejects(run('masterLookup',{sku:sku2}),/Active/);
+ await assert.rejects(run('oldPartLookup',{sku:sku2,includeInactive:true}),/Unexpected/);
+ await assert.rejects(run('oldPartLookup',{sku:sku2},'viewer'),/admin/);
+ await assert.rejects(run('oldPartLookup',{sku:'MISSING'}),/matching old-part master/i);
+ const u=await consumed(f),storeBefore=f.read(p('balances',partId)),oldBefore=f.read(p('balances',partId2));
+ const intakeResult=await run('defectiveIntake',intake(u.returnId));
+ assert.equal(f.read(p('defectiveClaims',intakeResult.claimId)).oldSku,sku2);
+ assert.deepEqual(f.read(p('balances',partId)),storeBefore);assert.deepEqual(f.read(p('balances',partId2)),oldBefore);
+ assert(before.length>0);
+});
+test('claim timeline exposes verified revision order and actual CN evidence, read only',async()=>{
+ const {run,f}=serverFixture(),u=await consumed(f),c=await run('defectiveIntake',intake(u.returnId));
+ const statuses=['Pending Verification','Verified / Approved','SR Number Updated','DPR Created','Pending Packing','Ready for Dispatch','Sent to Company','Company Received','Under Company Inspection','Warranty Approved','Credit Note Pending','Credit Note Received','Credit Note Verified','Credit Note Adjusted','Closed'];
+ await progress(f,c.claimId,statuses);
+ const before=f.entries(),{rows}=await run('claimTimeline',{claimId:c.claimId});assert.equal(rows.length,16);assert.equal(rows[0].expectedClaimPaise,1200);assert.equal(rows[0].receiptReference,'RETURN-1');
+ assert.equal(rows.find(r=>r.to==='Credit Note Received').receivedCreditPaise,1000);assert.equal(rows.find(r=>r.to==='Credit Note Received').cnNumber,'CN1');
+ assert.equal(rows.at(-1).to,'Closed');assert.equal(rows.at(-1).disposition,'company retained');assert.deepEqual(f.entries(),before);
+ await assert.rejects(run('claimTimeline',{claimId:c.claimId},'viewer'),/admin/);await assert.rejects(run('claimTimeline',{claimId:c.claimId,collection:'members'}),/Unexpected/);
+ await assert.rejects(run('claimTimeline',{claimId:'MISSING'}),/not found/);
+});
+test('claim timeline refuses missing event, wrong evidence or operation provenance',async()=>{
+ const {run,f}=serverFixture(),u=await consumed(f),c=await run('defectiveIntake',intake(u.returnId));await progress(f,c.claimId,['Pending Verification','Verified / Approved']);
+ const [evPath,ev]=f.entries().find(([k,v])=>k.startsWith(ROOT+'/defectiveEvents/')&&v.to==='Verified / Approved');
+ f.set(evPath,{...ev,details:{verificationReference:'FORGED'}});await assert.rejects(run('claimTimeline',{claimId:c.claimId}),/evidence/);
+ f.set(evPath,{...ev,actor:'wrong'});await assert.rejects(run('claimTimeline',{claimId:c.claimId}),/provenance/);
+ f.delete(evPath);await assert.rejects(run('claimTimeline',{claimId:c.claimId}),/incomplete/);
+});
+test('operation audit filters committed history and never exposes fingerprints or caller supplied fields',async()=>{
+ const {run,f}=serverFixture();await run('purchase',purchase());await run('stockOut',out());const before=f.entries();
+ const result=await run('operationAudit',{filters:{type:'purchase',search:'receiptId',actor:'admin'}});assert.equal(result.rows.length,1);assert.equal(result.rows[0].type,'purchase');assert(!('fingerprint' in result.rows[0]));assert.equal(result.rows[0].postedAt,null);
+ assert.deepEqual(f.entries(),before);await assert.rejects(run('operationAudit',{filters:{type:'bad'}}),/Unknown operation/);
+ await run('adjustment',{operationId:'AUDIT-ADJ',sku,reason:'Physical Stock Correction',expectedQuantity:1,physicalQuantity:0,countDate:'2026-12-27',evidence:'COUNT',remarks:'Audit test'});assert.equal((await run('operationAudit',{filters:{type:'stockAdjustment'}})).rows.length,1);
+ await assert.rejects(run('operationAudit',{filters:{from:'2026-12-28',to:'2026-12-27'}}),/range/);
+ await assert.rejects(run('operationAudit',{collection:'members'}),/Unexpected/);await assert.rejects(run('operationAudit',{},'viewer'),/admin/);
+});
+test('operation audit preserves nanosecond UTC posting timestamp and filters UTC dates',()=>{
+ assert.equal(recoveryAuditTimestamp({$sseTimestamp:[1798358400,123456789]}),'2026-12-27T08:00:00.123456789Z');
+ const rows=buildOperationAudit([{id:'OP1',data:{actor:'admin',type:'purchase',fingerprint:'a'.repeat(64),result:{receiptId:'R1'},createdAt:{$sseTimestamp:[1798358400,123456789]}}}]);
+ assert.equal(filterOperationAudit(rows,{from:'2026-12-27',to:'2026-12-27'}).length,1);assert.equal(filterOperationAudit(rows,{from:'2026-12-28'}).length,0);
+ assert.throws(()=>buildOperationAudit([{id:'OP1',data:{type:'purchase',result:{},fingerprint:'a'.repeat(64)}}]),/Invalid operation/);
+});

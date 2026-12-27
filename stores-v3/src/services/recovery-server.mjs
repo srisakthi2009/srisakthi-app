@@ -1,9 +1,10 @@
+import {buildOperationAudit,filterOperationAudit,buildClaimTimeline,recoveryAuditTimestamp} from './recovery-audit-model.mjs';
 // Development-only trusted server integration candidate. NOT a browser module.
 // Factory inputs are deployment configuration, never request body values.
 // No server listener, hosting, live Firebase access or production restore.
 import * as posting from './recovery-posting.mjs';
 import {buildRecoveryLedger,filterRecoveryLedger} from './recovery-ledger-model.mjs';
-import {normalizeSku,partDocumentId} from './part-model.mjs';
+import {normalizeSku,partDocumentId,validatePart} from './part-model.mjs';
 import {resolvePurchaseLine,validateRecoveryPart} from './recovery-stock-model.mjs';
 import {buildRecoveryReport,selectRecoveryReport,recoveryReportCSV} from './recovery-report-model.mjs';
 import {buildRecoveryAssetReport,filterRecoveryAssetRows} from './recovery-asset-report.mjs';
@@ -39,9 +40,9 @@ const ASSET_COLLECTIONS=['assets','assetAssignments','assetEvents'];
 const WORKFLOW_ROWS=Object.freeze({
  outstanding:['technicianOutstanding',['lineId','slipId','technicianId','sku','quantity','issueDate']],
  consumption:['technicianReturns',['returnId','technicianId','sku','quantity','returnDate','disposition']],
- claims:['defectiveClaims',['claimId','oldSku','technicianId','quantity','status','revision','physicalLocation','lastStatusDate','expectedClaimPaise','receivedCreditPaise']],
+ claims:['defectiveClaims',['claimId','oldSku','issuedSku','technicianId','quantity','status','revision','physicalLocation','arrivalDate','lastStatusDate','expectedClaimPaise','receivedCreditPaise','reference','srNumber','dprNumber','cnNumber','cnDate','outcome']],
  batches:['batches',['batchId','sku','quantity','inwardDate','fixedRatePaise']],
- adjustments:['adjustments',['adjustmentId','sku','reason','before','physical','delta','countDate','evidence','remarks','actor']],
+ adjustments:['adjustments',['adjustmentId','sku','reason','before','physical','delta','countDate','evidence','remarks','actor','operationId']],
  technicians:['technicians',['id','name','active']]
 });
 const IMPORT_COLLECTIONS=['masters','suppliers','technicians','balances','openings','receipts','batches'];
@@ -142,7 +143,28 @@ export function createRecoveryServer({auth,db,serverTimestamp,Timestamp,now=()=>
   if(action==='masterAudit'){
    checkKeys(input,['kind','key']);if(!MASTER_KINDS.includes(input.kind))fail('Unknown master kind');
    const target=input.kind==='masters'?partDocumentId(input.key):input.key;if(input.kind!=='masters'&&!id(target))fail('Invalid master ID');
-   const snap=await read(actor,['masterEvents']);return {rows:snap.records.masterEvents.map(({data})=>data).filter(r=>r.kind===input.kind&&r.id===target).sort((a,b)=>(b.revision??0)-(a.revision??0))};
+   const snap=await read(actor,['masterEvents']);return {rows:snap.records.masterEvents.map(({data})=>data).filter(r=>r.kind===input.kind&&r.id===target).map(r=>({...r,postedAt:recoveryAuditTimestamp(r.createdAt)})).sort((a,b)=>(b.revision??0)-(a.revision??0))};
+  }
+  if(action==='operationAudit'){
+   checkKeys(input,['filters']);const snap=await read(actor,['operations']);
+   return {rows:filterOperationAudit(buildOperationAudit(snap.records.operations),filters(input.filters,['search','type','actor','from','to']))};
+  }
+  if(action==='claimTimeline'){
+   checkKeys(input,['claimId']);if(!id(input.claimId))fail('Invalid claim ID');
+   const snap=await read(actor,['defectiveClaims','defectiveEvents','operations']),claim=fromRecords(snap.records).defectiveClaims.find(r=>r.claimId===input.claimId);
+   if(!claim)fail('Claim not found');
+   return {rows:buildClaimTimeline({claim,events:snap.records.defectiveEvents.map(r=>r.data),operations:snap.records.operations})};
+  }
+  if(action==='oldPartLookup'){
+   checkKeys(input,['sku']);const sku=normalizeSku(input.sku),partId=partDocumentId(sku);
+   return store.runTransaction(async tx=>{
+    await posting.assertRecoveryAdmin(tx,actor,{allowPaused:true});
+    const master=await tx.get(posting.ROOT+'/masters/'+partId);
+    if(!master||master.sku!==sku||typeof master.active!=='boolean')fail('Matching old-part master required');
+    const {name,brand,category}=validatePart(master),rate=master.fixedRatePaise??null;
+    if(rate!==null&&(!Number.isSafeInteger(rate)||rate<0))fail('Invalid old part valuation');
+    return {part:{sku,name,brand,category,active:master.active,fixedRatePaise:rate}};
+   });
   }
   if(action==='ledgerReport'){
    checkKeys(input,['filters','csv']);const snap=await read(actor,LEDGER_COLLECTIONS),report=buildRecoveryLedger({...fromRecords(snap.records),complete:true}),rows=filterRecoveryLedger(report,filters(input.filters,['search','type','from','to','brand','category','technicianId','supplierId']));

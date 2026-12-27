@@ -41,6 +41,7 @@ export function createDemoClient(){
    const m=DEMO_SNAPSHOT.masters.find(x=>x.sku===sku);if(!m)fail('Matching old-part master required');
    return {part:{sku,name:m.name,brand:m.brand,category:m.category,active:m.active,fixedRatePaise:DEMO_SNAPSHOT.batches.find(b=>b.sku===sku&&b.fixedRatePaise!==null)?.fixedRatePaise??null}};
   }
+  if(action==='sessionAudit')return {rows:[]};
   if(action==='operationAudit')return {rows:filterOperationAudit([{operationId:'DEMO-OP1',type:'purchase',actor:'demo',postedAt:'2026-12-20T08:00:00.000000000Z',result:JSON.stringify({receiptId:'DEMO-RECEIPT',lineCount:1})}],input.filters)};
   if(action==='claimTimeline'){
    const claim=demoRows.claims.find(r=>r.claimId===input.claimId);if(!claim)fail('Claim not found');

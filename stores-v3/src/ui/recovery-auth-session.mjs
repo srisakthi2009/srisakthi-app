@@ -19,11 +19,11 @@ export function mountRecoverySession(root,{auth,signIn,signOut,projectId,emulato
     const user=result?.user;if(!user||typeof user.getIdToken!=='function'||!user.uid)throw Error('Invalid login');
     active=user;
     const client=createRecoveryClient({projectId,emulatorOnly,fetchImpl,tokenProvider:()=>{if(active!==user||n!==generation)throw Error('Session ended');return user.getIdToken();},onUnauthorized:()=>end('Access denied or session ended. Sign in again.')});
-    const session=await client.call('sessionCheck');if(n!==generation)return;
+    const session=await client.call('sessionStart');if(n!==generation)return;
     if(session.uid!==user.uid||session.projectId!==projectId||session.role!=='admin')throw Error('Admin authorization required');
     root.className='';root.replaceChildren();
     const bar=el('div',undefined,'session-bar'),label=el('strong',emulatorOnly?'EMULATOR · ADMIN':'DEVELOPMENT · ADMIN'),logout=el('button','Sign out','secondary'),appRoot=el('div');
-    logout.type='button';logout.addEventListener('click',()=>{if(confirm('Sign out? If a save was attempted, verify its operation ID before retrying.'))end('Signed out.');});bar.append(label,logout);root.append(bar,appRoot);mountApp(appRoot,client);
+    logout.type='button';logout.addEventListener('click',async()=>{if(logout.disabled||!confirm('Sign out? If a save was attempted, verify its operation ID before retrying.'))return;logout.disabled=true;let timer;let message='Signed out.';try{await Promise.race([client.call('sessionEnd'),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Audit timeout')),3000);})]);}catch{message='Signed out locally. Sign-out audit receipt not confirmed.';}finally{clearTimeout(timer);if(n===generation)await end(message);}});bar.append(label,logout);root.append(bar,appRoot);mountApp(appRoot,client);
    }catch{if(n===generation)await end('Sign-in failed or active admin access denied. Check Development credentials.');}
    finally{password.value='';button.disabled=false;}
   });

@@ -21,7 +21,7 @@ export async function exerciseRecoveryRequirements({config,db,auth,user,Timestam
  const run=(action,input={})=>client.call(action,input);
  const sku='0001/A',sku2='0002',qty=async code=>(await db.doc(ROOT+'/balances/'+partDocumentId(code)).get()).data().quantity;
  try{
-  const info=await run('sessionCheck');assert.equal(info.uid,user.uid);
+  const info=await run('sessionStart');assert.equal(info.uid,user.uid);assert.equal((await run('sessionStart')).replayed,true);assert.equal((await run('sessionAudit')).rows.filter(r=>r.event==='ADMIN_SIGN_IN').length,1);
   const noAuth=await fetch(origin+'/api/stores-recovery',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({action:'dashboard',input:{}})});assert.equal(noAuth.status,401);
   await run('masterCreate',{operationId:'FUNC_SUP',kind:'suppliers',record:{id:'S1',name:'Demo supplier',phone:'',address:''}});
   await run('masterCreate',{operationId:'FUNC_TECH',kind:'technicians',record:{id:'TECH1',name:'Demo technician',phone:''}});
@@ -80,6 +80,7 @@ export async function exerciseRecoveryRequirements({config,db,auth,user,Timestam
   assert.equal(backupReceipt.replayed,false);assert.equal((await run('backupRecordVerification',{content:backup.content,confirmed:true})).replayed,true);
   assert.equal((await run('backupDailyStatus')).currentPauseVerified,true);assert.equal((await run('backupDailyStatus')).due,false);
   await run('backupResume',pause);assert.equal((await run('backupDailyStatus')).currentPauseVerified,false);
+  assert.equal((await run('sessionEnd')).replayed,false);assert.equal((await run('sessionEnd')).replayed,true);assert.equal((await run('sessionAudit')).rows.length,2);
   // Verify actual token is no longer authorized after membership removal.
   await member.update({active:false});await assert.rejects(run('dashboard'),/session ended/i);assert.equal(revoked,1);
   await member.update({active:true});console.log('PASS actual emulator HTTP functional workflow: master/import, purchase, FIFO, custody, CN, adjustment, assets, aging, exports, restore and membership denial');

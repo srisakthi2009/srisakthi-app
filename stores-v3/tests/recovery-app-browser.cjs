@@ -104,7 +104,7 @@ module.exports=async browser=>{
     mountRecoverySession(document.querySelector('#app'),{auth,projectId:'demo-stores-v3',emulatorOnly:true,
      signIn:async(a,email,password)=>{if(password!=='demo-only')throw Error('Wrong password');a.currentUser={uid:email.startsWith('denied')?'denied':'admin',getIdToken:async()=> 'demo-token'};return {user:a.currentUser};},
      signOut:async a=>{a.currentUser=null;window.signoutCount++;},
-     fetchImpl:async(_url,req)=>{const action=JSON.parse(req.body).action;return new Response(JSON.stringify(auth.currentUser?.uid==='admin'&&action==='sessionCheck'?{ok:true,result:{uid:'admin',projectId:'demo-stores-v3',role:'admin'}}:{ok:false}),{status:auth.currentUser?.uid==='admin'&&action==='sessionCheck'?200:403});},
+     fetchImpl:async(_url,req)=>{const action=JSON.parse(req.body).action;return new Response(JSON.stringify(auth.currentUser?.uid==='admin'&&['sessionStart','sessionEnd'].includes(action)?{ok:true,result:{uid:'admin',projectId:'demo-stores-v3',role:'admin'}}:{ok:false}),{status:auth.currentUser?.uid==='admin'&&['sessionStart','sessionEnd'].includes(action)?200:403});},
      mountApp:(root,client)=>{root.textContent='Mock app mounted';const b=document.createElement('button');b.textContent='Check expired session';b.onclick=()=>client.call('dashboard').catch(()=>{});root.append(b);}
     });
    });

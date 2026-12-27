@@ -384,13 +384,16 @@ export function mountRecoveryApp(root,client){
   load();
  }
  function operationAudit(){
-  title('Operation Audit','Committed Stores operations only. Posted dates are UTC; this is not a login or failed-attempt log.');
+  title('Operation Audit','Committed Stores operations and separate authorized session events. Dates are UTC.');
   const p=panel('Find committed operation'),f=$('div',undefined,'toolbar'),out=$('div'),st=feedback(p);main.append(p);
   const inputs={};for(const [label,name,type] of [['Operation ID / result','search','text'],['Admin UID','actor','text'],['Posted from (UTC)','from','date'],['Posted to (UTC)','to','date']]){const x=field(label,name,type,{required:false});f.append(x.l);inputs[name]=x.i;}
   const type=field('Operation type','type','select',{required:false,values:[['','All'],...['masterCreate','masterUpdate','opening','purchase','stockOut','technicianIssue','technicianReturn','defectiveIntake','defectiveStatus','stockAdjustment','assetRegister','assetReceive','assetIssue','assetReturn']]});f.append(type.l);inputs.type=type.i;
   let rev=0;async function load(){const n=++rev;out.replaceChildren();message(st,'Loading…');try{const r=await client.call('operationAudit',{filters:values(inputs)});if(n!==rev)return;out.replaceChildren(table(r.rows,[['postedAt','Posted UTC'],['operationId','Operation ID'],['type','Type'],['actor','Admin'],['result','Committed result']]));exportLoaded(out,'operations',r.rows,st);message(st,r.rows.length+' matching operations');}catch(e){if(n===rev)message(st,e.message,'error');}}
   for(const i of Object.values(inputs))i.addEventListener('input',()=>{rev++;out.replaceChildren();message(st,'Apply filters to refresh.');});
   f.append(button('Apply filters',load,'primary'));p.append(f,out);load();
+  const session=panel('Admin Session Audit'),sessionOut=$('div'),sessionStatus=feedback(session);main.append(session);
+  session.append($('p','Records app sign-in authorization and explicit sign-out requests, not all Firebase authentication attempts or token revocation. Session audit is separate from inventory backup.','notice'));
+  session.append(button('Load session audit',async()=>{sessionOut.replaceChildren();try{const r=await client.call('sessionAudit');sessionOut.append(table(r.rows,[['postedAt','Recorded UTC'],['authAt','Authentication UTC'],['event','Event'],['actor','Admin UID'],['auditId','Event ID']]));exportLoaded(sessionOut,'admin-session-audit',r.rows,sessionStatus);message(sessionStatus,r.rows.length+' recorded events');}catch(e){message(sessionStatus,e.message,'error');}},'primary'),sessionOut);
  }
  function ledger(){
   title('Stock Ledger & Purchase History','Business-date view, not posting order. Values use posted historical rates; current description/brand/group are labelled separately.');

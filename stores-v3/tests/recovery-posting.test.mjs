@@ -562,7 +562,7 @@ function serverFixture(){
  const auth={app:{options:{projectId:DEV_PROJECT}},async verifyIdToken(token,revoked){
   calls.push({token,revoked});if(token==='revoked')throw Error('revoked');
   const uid=token==='viewer'?'viewer':token==='otheradmin'?'otheradmin':'admin';
-  return {uid,sub:uid,aud:token==='wrongproject'?'other':DEV_PROJECT,iss:'https://securetoken.google.com/'+DEV_PROJECT,firebase:{sign_in_provider:token==='google'?'google.com':'password'}};
+  return {uid,auth_time:1798372800,sub:uid,aud:token==='wrongproject'?'other':DEV_PROJECT,iss:'https://securetoken.google.com/'+DEV_PROJECT,firebase:{sign_in_provider:token==='google'?'google.com':'password'}};
  }};
  const config={auth,db,serverTimestamp:()=>1234,Timestamp:FakeTimestamp,now:()=>new Date('2026-12-27T12:00:00Z')};
  const server=createRecoveryServer(config),run=(action,input={},token='admin')=>server.dispatch({authorization:'Bearer '+token,action,input});
@@ -855,4 +855,23 @@ test('daily backup receipt persists across server instances, is verified from is
  const tomorrow=createRecoveryServer({...config,now:()=>new Date('2026-12-28T12:00:00Z')});
  assert.equal((await tomorrow.dispatch({authorization:'Bearer admin',action:'backupDailyStatus'})).due,true);
  await assert.rejects(run('backupDailyStatus',{},'viewer'),/admin/);
+});
+
+test('admin session audit is verified-token scoped, persistent, idempotent and excluded from inventory backups',async()=>{
+ const {run,config,f}=serverFixture();
+ await assert.rejects(run('sessionEnd'),/Recorded admin sign-in/);
+ await assert.rejects(run('sessionStart',{uid:'otheradmin'}),/Unexpected/);
+ for(const token of ['viewer','revoked','wrongproject','google'])await assert.rejects(run('sessionStart',{},token));
+ const first=await run('sessionStart');assert.equal(first.replayed,false);
+ const second=await run('sessionStart');assert.equal(second.auditId,first.auditId);assert.equal(second.replayed,true);
+ const fresh=createRecoveryServer(config),again=(action,input={})=>fresh.dispatch({authorization:'Bearer admin',action,input});
+ assert.equal((await again('sessionEnd')).replayed,false);assert.equal((await again('sessionEnd')).replayed,true);
+ const rows=(await again('sessionAudit')).rows;assert.equal(rows.length,2);assert.deepEqual(new Set(rows.map(r=>r.event)),new Set(['ADMIN_SIGN_IN','SIGN_OUT_REQUEST']));
+ assert(rows.every(r=>r.actor==='admin'&&r.authAt&&r.auditId.startsWith(first.auditId)));
+ assert(!JSON.stringify(rows).includes('Bearer'));
+ await assert.rejects(run('sessionAudit',{},'viewer'));
+ assert.equal([...f.entries()].filter(([k])=>k.includes('/sessionAudit/')).length,2);
+ f.delete(p('balances',partId));f.delete(p('balances',partId2));await run('opening',opening());await run('opening',{...opening('OPEN2',0,[]),sku:sku2,source:'new-empty'});
+ const pause={pauseId:'AUDIT_BACKUP',confirmed:true};await run('backupPause',pause);
+ const b=await run('backupExport',pause);assert(!b.content.includes('sessionAudit'));
 });

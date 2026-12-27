@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {encodeValue} from '../server/recovery-snapshot-codec.mjs';
 import {buildOperationAudit,filterOperationAudit,buildClaimTimeline,recoveryAuditTimestamp} from './recovery-audit-model.mjs';
 // Development-only trusted server integration candidate. NOT a browser module.
@@ -73,7 +74,7 @@ export function createRecoveryServer({auth,db,serverTimestamp,Timestamp,now=()=>
   if(typeof authorization!=='string'||authorization.length>16384||!/^Bearer [A-Za-z0-9._-]+$/.test(authorization))fail('Authentication required');
   let decoded;try{decoded=await auth.verifyIdToken(authorization.slice(7),true);}catch{fail('Authentication failed');}
   if(!id(decoded?.uid)||decoded.sub!==decoded.uid||decoded.aud!==project||decoded.iss!=='https://securetoken.google.com/'+project||decoded.firebase?.sign_in_provider!=='password')fail('Development password admin required');
-  return Object.freeze({uid:decoded.uid,provider:'password'});
+  return Object.freeze({uid:decoded.uid,provider:'password',authTime:decoded.auth_time});
  }
  async function read(actor,kinds,{backup=false,pauseId}={}){
   // Single transaction: membership check + bounded collection queries, no snapshot
@@ -116,6 +117,26 @@ export function createRecoveryServer({auth,db,serverTimestamp,Timestamp,now=()=>
   input=safeInput(action,input);
   if(own(actions,action)){const [post,fields]=actions[action];checkKeys(input,fields);return post(store,actor,input);}
   if(action==='sessionCheck'){checkKeys(input,[]);await membership(actor);return {uid:actor.uid,projectId:project,role:'admin'};}
+  if(action==='sessionStart'||action==='sessionEnd'){
+   checkKeys(input,[]);if(!Number.isSafeInteger(actor.authTime)||actor.authTime<=0||actor.authTime>253402300799)fail('Verified authentication time required');
+   const auditId='A_'+createHash('sha256').update(JSON.stringify([actor.uid,actor.authTime])).digest('hex');
+   const base=posting.ROOT+'/sessionAudit/'+auditId,startPath=base+'_IN',endPath=base+'_OUT';
+   return store.runTransaction(async tx=>{
+    await posting.assertRecoveryAdmin(tx,actor,{allowPaused:true});
+    const start=await tx.get(startPath),end=await tx.get(endPath);
+    if(action==='sessionEnd'&&!start)fail('Recorded admin sign-in required');
+    const existing=action==='sessionStart'?start:end;
+    if(!existing)tx.create(action==='sessionStart'?startPath:endPath,{actor:actor.uid,authTime:actor.authTime,event:action==='sessionStart'?'ADMIN_SIGN_IN':'SIGN_OUT_REQUEST',createdAt:store.timestamp()});
+    return {uid:actor.uid,projectId:project,role:'admin',auditId,replayed:!!existing};
+   });
+  }
+  if(action==='sessionAudit'){
+   checkKeys(input,[]);const snap=await read(actor,['sessionAudit']);
+   return {rows:snap.records.sessionAudit.map(({id,data:d})=>{
+    if(!id.match(/^A_[a-f0-9]{64}_(IN|OUT)$/)||typeof d.actor!=='string'||!['ADMIN_SIGN_IN','SIGN_OUT_REQUEST'].includes(d.event)||!Number.isSafeInteger(d.authTime)||d.authTime<=0||d.authTime>253402300799)fail('Invalid session audit record');
+    return {auditId:id,actor:d.actor,event:d.event,authAt:new Date(d.authTime*1000).toISOString(),postedAt:recoveryAuditTimestamp(d.createdAt)};
+   }).sort((a,b)=>(b.postedAt??'').localeCompare(a.postedAt??'')||a.auditId.localeCompare(b.auditId))};
+  }
   if(action==='backupStatus'){
    checkKeys(input,[]);return store.runTransaction(async tx=>{
     const uid=await posting.assertRecoveryAdmin(tx,actor,{allowPaused:true}),state=await tx.get(posting.BACKUP_PAUSE_PATH);

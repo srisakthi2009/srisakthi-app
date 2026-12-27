@@ -1,7 +1,7 @@
 import {validatePart,partDocumentId} from './part-model.mjs';
 export const CSV_HEADERS=['Part Code','Brand','Part Description','Product Group','Rack / Bin Location','Minimum Stock'];
 export const MAX_IMPORT_ROWS=200;
-export function parseImportCsv(text){
+export function parseCsvRows(text){
  if(typeof text!=='string'||text.length>1000000)throw Error('CSV file exceeds 1,000,000 characters');
  const s=text.replace(/^\uFEFF/,'');
  const rows=[];let row=[],cell='',quoted=false,closed=false;
@@ -19,6 +19,10 @@ export function parseImportCsv(text){
  if(quoted)throw Error('Unclosed quote');
  if(row.length||cell!==''||closed)newline();
  if(!rows.length)throw Error('CSV is empty');
+ return rows;
+}
+export function parseImportCsv(text){
+ const rows=parseCsvRows(text);
  const headers=rows.shift().map(x=>x.trim());
  if(headers.length!==CSV_HEADERS.length||headers.some((x,i)=>x!==CSV_HEADERS[i]))throw Error('Use the exact template header and column order');
  if(!rows.length)throw Error('No data rows');

@@ -391,3 +391,74 @@ test('unknown valuation and deposit remain explicit, missing custody snapshot re
  assert.equal(r.pending[0].nominalDepositPaise,null);
  assert.throws(()=>buildRecoveryAssetReport({complete:true,assets:assetsOf(f),assetAssignments:[],assetEvents:[]}),/does not reconcile/);
 });
+
+import {previewRecoveryImport,executeRecoveryImport,recoveryImportTemplate,recoveryImportErrorCsv,IMPORT_HEADERS} from '../src/services/recovery-import-model.mjs';
+const importSnapshot=()=>({complete:true,masters:[master(sku),master(sku2)],suppliers:[{id:'S1',active:true}],technicians:[],balances:[{sku,quantity:0,reconciled:true},{sku:sku2,quantity:0,reconciled:true}],openings:[],receipts:[],batches:[]});
+const importRows=(kind,...rows)=>[IMPORT_HEADERS[kind],...rows];
+const newPart=(code='00003/A',group='TV')=>[code,'Haier','Cover',group,'A1',0,20,5,2500];
+const purchaseRow=(code=sku,qty=2,invoice='INV-X')=>['S1',invoice,'2026-12-01','2026-12-02','Normal','','',code,qty];
+test('recovery import: exact templates, leading zeros, typed Excel cells and strict groups',()=>{
+ for(const kind of Object.keys(IMPORT_HEADERS))assert.equal(recoveryImportTemplate(kind),'\uFEFF'+IMPORT_HEADERS[kind].join(',')+'\r\n');
+ const p=previewRecoveryImport({kind:'masters',source:importRows('masters',newPart()),snapshot:importSnapshot()});
+ assert.equal(p.ok,true);assert.equal(p.commands[0].command.record.sku,'00003/A');
+ for(const row of [newPart(3),newPart('00003','Television'),newPart('=1+1'),newPart(sku)]){
+  const p=previewRecoveryImport({kind:'masters',source:importRows('masters',row),snapshot:importSnapshot()});assert.equal(p.ok,false);assert.equal(p.commands.length,0);
+ }
+});
+test('CSV import preserves textual code, invalid rows block entire file, duplicate normalized code',()=>{
+ const csv=recoveryImportTemplate('masters')+'00003/A,Haier,Cover,TV,A1,0,20,5,2500\r\n00003/a,Haier,Cover,TV,A1,0,20,5,2500';
+ const p=previewRecoveryImport({kind:'masters',source:csv,snapshot:importSnapshot()});assert.equal(p.ok,false);assert.equal(p.digest,null);assert.match(recoveryImportErrorCsv(p),/Duplicate/);
+});
+test('purchase import groups invoice lines, uses master rate, rejects repeated invoice and header mismatch',()=>{
+ const source=importRows('purchase',purchaseRow(),purchaseRow(sku2,3));const snapshot=importSnapshot();
+ const p=previewRecoveryImport({kind:'purchase',source,snapshot});assert.equal(p.ok,true);assert.equal(p.commands.length,1);assert.equal(p.commands[0].command.reviewedLines[0].fixedRatePaise,2500);
+ snapshot.receipts=[{supplierId:'S1',invoiceNo:'inv-x'}];assert.equal(previewRecoveryImport({kind:'purchase',source,snapshot}).ok,false);
+ const bad=purchaseRow(sku2,3);bad[3]='2026-12-03';
+ assert.equal(previewRecoveryImport({kind:'purchase',source:importRows('purchase',purchaseRow(),bad),snapshot:importSnapshot()}).ok,false);
+});
+test('opening import groups verified count and actual batch evidence; rejects mismatch',()=>{
+ const snapshot=importSnapshot();snapshot.balances=[];
+ const line=[sku,'physical-count','2026-12-03',3,'Count-1',2,'2026-10-01',2500,'Evidence-1'];
+ const line2=[sku,'physical-count','2026-12-03',3,'Count-1',1,'','','Evidence-2'];
+ const good=previewRecoveryImport({kind:'opening',source:importRows('opening',line,line2),snapshot});assert.equal(good.ok,true);assert.equal(good.commands[0].command.batches[1].fixedRatePaise,null);
+ assert.equal(previewRecoveryImport({kind:'opening',source:importRows('opening',line),snapshot}).ok,false);
+});
+test('master import requires admin, exact digest and explicit confirmation; audited no overwrite',async()=>{
+ const f=fake(),kind='masters',snapshot=importSnapshot(),source=importRows(kind,newPart());
+ const expectedDigest=previewRecoveryImport({kind,source,snapshot}).digest;
+ const input={kind,source,snapshot,expectedDigest,confirmed:true};
+ await assert.rejects(executeRecoveryImport(f.store,actor,{...input,confirmed:false}),/approval/);
+ await assert.rejects(executeRecoveryImport(f.store,actor,{...input,expectedDigest:'wrong'}),/changed/);
+ await assert.rejects(executeRecoveryImport(f.store,{uid:'viewer',provider:'password'},input),/admin/);
+ const result=await executeRecoveryImport(f.store,actor,input);assert.equal(result.status,'completed');
+ assert.equal(f.read(p('masters',partDocumentId('00003/A'))).sku,'00003/A');
+ assert.equal(f.read(p('balances',partDocumentId('00003/A'))),undefined);
+ assert.equal(f.entries().filter(([k])=>k.startsWith(ROOT+'/masterEvents/')).length,1);
+ assert.equal((await executeRecoveryImport(f.store,actor,input)).completed[0].result.replayed,true);
+});
+test('purchase import posts atomic invoice; changed reviewed master rate fails without stock write',async()=>{
+ const f=fake(),kind='purchase',snapshot=importSnapshot(),source=importRows(kind,purchaseRow());
+ const expectedDigest=previewRecoveryImport({kind,source,snapshot}).digest,input={kind,source,snapshot,expectedDigest,confirmed:true};
+ f.set(p('masters',partId),{...master(sku),fixedRatePaise:3000});
+ const stopped=await executeRecoveryImport(f.store,actor,input);assert.equal(stopped.status,'stopped');assert.match(stopped.failed.error,/Reviewed purchase/);assert.equal(f.read(p('balances',partId)).quantity,0);
+ f.set(p('masters',partId),master(sku));
+ assert.equal((await executeRecoveryImport(f.store,actor,input)).status,'completed');assert.equal(f.read(p('balances',partId)).quantity,2);
+});
+test('import stop reports previously committed rows and never runs later commands',async()=>{
+ const f=fake(),kind='suppliers',snapshot=importSnapshot(),source=importRows(kind,['S2','Supplier 2','',''],['S3','Supplier 3','',''],['S4','Supplier 4','','']);
+ const expectedDigest=previewRecoveryImport({kind,source,snapshot}).digest;
+ f.set(p('suppliers','S3'),{id:'S3',active:true});
+ const r=await executeRecoveryImport(f.store,actor,{kind,source,snapshot,expectedDigest,confirmed:true});
+ assert.equal(r.status,'stopped');assert.equal(r.completed.length,1);assert.deepEqual(r.failed.rows,[3]);assert.deepEqual(r.pending,[[4]]);assert.equal(f.read(p('suppliers','S4')),undefined);
+});
+test('technician master import and zero opening use existing guarded posting',async()=>{
+ const f=fake();let kind='technicians',snapshot=importSnapshot(),source=importRows(kind,['TECH2','Technician 2','012345']);
+ let expectedDigest=previewRecoveryImport({kind,source,snapshot}).digest;
+ assert.equal((await executeRecoveryImport(f.store,actor,{kind,source,snapshot,expectedDigest,confirmed:true})).status,'completed');
+ assert.equal(f.read(p('technicians','TECH2')).phone,'012345');
+ kind='opening';snapshot.balances=[];f.delete(p('balances',partId));
+ source=importRows(kind,[sku,'new-empty','2026-12-03',0,'New part','','','','']);
+ expectedDigest=previewRecoveryImport({kind,source,snapshot}).digest;
+ assert.equal((await executeRecoveryImport(f.store,actor,{kind,source,snapshot,expectedDigest,confirmed:true})).status,'completed');
+ assert.equal(f.read(p('balances',partId)).quantity,0);
+});

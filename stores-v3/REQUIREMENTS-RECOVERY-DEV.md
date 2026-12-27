@@ -234,3 +234,40 @@ stock valuation. No live Firebase records, release or existing UI changed.
   master edit/deactivate, damaged/lost repair/recovery/retirement, store-located
   damage/loss and bulk assignment UI remain pending. No deposit payment or
   asset accounting/finance integration authorized.
+
+## Increment 7 — Excel/CSV import candidate (2026-12-27)
+
+R45 development-only candidate: five exact CSV templates (part, supplier,
+technician, opening and purchase). Typed worksheet-cell matrix input supports
+a future XLSX decoder; native XLSX file decoding/generation and actual Excel
+UI are NOT implemented. Text identifiers preserve zeroes and slash before
+canonical part-code normalization. Use text-format identifier columns in
+Excel, ISO date text, and whole integer paise for rates/tax. Formula-like
+text rejected except ordinary international phone numbers; CSV report export
+escapes formula prefixes. Limits: 200 rows, 1 million CSV characters,
+500 characters per cell, existing 40-line invoice and 200-batch opening
+limits. Row numbers are logical CSV records, not physical source line numbers
+when empty or multiline lines exist.
+
+- Preview validates exact headers, existing and duplicate masters/invoices,
+  active references, approved group, required fields, verified opening and
+  batch sums, and repeated invoice/opening header agreement. One invalid
+  row blocks the entire preview. Complete snapshot must come from a trusted
+  server; never accept a client-asserted snapshot. Error report CSV provided.
+- Candidate execution requires verified password-admin membership, explicit
+  approval, identical regenerated preview digest, and transaction-time
+  validation. Master create is audit logged, cannot overwrite and creates no
+  stock balance. Opening and purchase call existing guarded posting logic;
+  purchase uses reviewed master snapshot and rejects changed details before
+  the transaction writes. Deterministic operation IDs bind approval to plan.
+- Each command is atomic, not the whole file. On failure, stop and report
+  completed, failed, pending rows. A real file-level resume/reconciliation
+  workflow and authenticated snapshot acquisition remain pending. No
+  production data, live import, deployment, native XLSX, or import UI changes.
+- Selected local unit suite: 165 pass, 0 fail (8 new import scenarios), fake
+  transactions only. Isolated masterEvents collection candidate rules expanded;
+  GitHub workflow/emulator and actual SDK integration remain separately gated.
+- Existing report CSV serializer is reused for errors; final export UI for
+  all reports, detailed purchase/CN exports and native workbook integration
+  remain pending. Exact template fields/units and reject-all preview policy
+  are candidate design decisions for acceptance testing.

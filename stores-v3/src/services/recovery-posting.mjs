@@ -3,7 +3,7 @@
 // No Firebase initialization, deployment, or production project access here.
 import {createHash} from 'node:crypto';
 import {normalizeSku,partDocumentId} from './part-model.mjs';
-import {createInwardBatch,planFifoIssue,resolvePurchaseLine,planTechnicianDisposition} from './recovery-stock-model.mjs';
+import {createInwardBatch,planFifoIssue,resolvePurchaseLine,planTechnicianDisposition,validateRecoveryPart} from './recovery-stock-model.mjs';
 const ORG='organizations/sri-sakthi-electronics';
 export const ROOT=ORG+'/recoveryV1/core';
 export const MAX_LINES=40;
@@ -27,7 +27,7 @@ const date=(v)=>{
  if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||v.startsWith('0000'))fail('Invalid date');
  const d=new Date(v+'T00:00:00Z');if(!Number.isFinite(+d)||d.toISOString().slice(0,10)!==v)fail('Invalid date');return v;
 };
-function purchaseCommand(input){
+export function purchaseCommand(input){
  const lines=input.lines;
  if(!Array.isArray(lines)||!lines.length||lines.length>MAX_LINES)fail('Purchase line count outside limit');
  const seen=new Set();
@@ -40,7 +40,8 @@ function purchaseCommand(input){
    supplierId:identifier(input.supplierId,'supplier ID'),invoiceNo:field(input.invoiceNo,'invoice number',120),
    invoiceDate:date(input.invoiceDate),inwardDate:date(input.inwardDate),orderType:field(input.orderType,'order type',80),
    taxPaise:input.taxPaise===null?null:safeInt(input.taxPaise,'actual invoice tax'),
-   remarks:field(input.remarks??'','remarks',500,true),lines:normalized};
+   remarks:field(input.remarks??'','remarks',500,true),lines:normalized,
+   ...(input.reviewedLines===undefined?{}:{reviewedLines:input.reviewedLines})};
 }
 function issueCommand(input){
  return {type:'stockOut',operationId:identifier(input.operationId,'operation ID'),sku:normalizeSku(input.sku),
@@ -93,6 +94,7 @@ export async function postRecoveryPurchase(store,actor,input){
      const after=safeInt(b.quantity+line.quantity,'resulting stock',0,1000000000);
      planned.push({partId,b,batch,value,after});
    }
+   if(c.reviewedLines!==undefined&&JSON.stringify(planned.map(p=>p.value))!==JSON.stringify(c.reviewedLines))fail('Reviewed purchase details changed; preview again');
    const stamp=store.timestamp();
    const total=planned.reduce((sum,p)=>sum+BigInt(p.value.lineValuePaise),0n).toString();
    const result={receiptId,lineCount:planned.length,totalFixedValuePaise:total};
@@ -140,9 +142,8 @@ export async function postRecoveryStockOut(store,actor,input){
 }
 // Opening is a one-time, owner-verified reconciliation into the new namespace.
 // Do not infer dates/rates from the current master. No legacy or production data is read.
-export async function postRecoveryOpening(store,actor,input){
- assertStore(store);
- const sku=normalizeSku(input.sku),partId=partDocumentId(sku);
+export function openingCommand(input){
+ const sku=normalizeSku(input.sku);
  const countDate=date(input.countDate);
  const quantity=safeInt(input.quantity,'verified count',0,1000000000);
  const source=input.source;
@@ -158,8 +159,12 @@ export async function postRecoveryOpening(store,actor,input){
      sourceReference:field(b.sourceReference,'batch evidence reference',160)};
  });
  if(batches.reduce((n,b)=>n+b.quantity,0)!==quantity)fail('Opening batch total must match verified count');
- const c={type:'opening',operationId:identifier(input.operationId,'operation ID'),sku,quantity,countDate,source,
+ return {type:'opening',operationId:identifier(input.operationId,'operation ID'),sku,quantity,countDate,source,
    reference:field(input.reference,'opening evidence reference',160),batches};
+}
+export async function postRecoveryOpening(store,actor,input){
+ assertStore(store);
+ const c=openingCommand(input),{sku,quantity,batches}=c,partId=partDocumentId(sku);
  return store.runTransaction(async tx=>{
    const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
    const master=await tx.get(path('masters',partId));
@@ -589,4 +594,31 @@ export function createRecoveryAdminStore({db,projectId,serverTimestamp}){
    },
    create(p,d){raw.create(db.doc(p),d);},set(p,d){raw.set(db.doc(p),d);},update(p,d){raw.update(db.doc(p),d);}
  }))});
+}
+
+export function masterCreateCommand(input){
+ const kind=input.kind;
+ let record,id;
+ if(kind==='masters'){record=validateRecoveryPart(input.record);id=partDocumentId(record.sku);}
+ else if(kind==='suppliers'||kind==='technicians'){
+   id=identifier(input.record.id,'master ID');
+   record={id,name:field(input.record.name,'name',160),phone:field(input.record.phone??'','phone',50,true),active:true};
+   if(kind==='suppliers')record.address=field(input.record.address??'','address',500,true);
+ }else fail('Invalid master kind');
+ return {type:'masterCreate',operationId:identifier(input.operationId,'operation ID'),kind,id,record};
+}
+export async function postRecoveryMasterCreate(store,actor,input){
+ assertStore(store);const c=masterCreateCommand(input);
+ return store.runTransaction(async tx=>{
+   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   if(await tx.get(path(c.kind,c.id)))fail('Master already exists; no overwrite');
+   const stamp=store.timestamp(),result={kind:c.kind,id:c.id};
+   tx.create(path(c.kind,c.id),{...c.record,createdAt:stamp,actor:uid});
+   tx.create(path('masterEvents','M_'+key(c.operationId)),{...result,action:'create',actor:uid,operationId:c.operationId,createdAt:stamp});
+   recordOperation(tx,c,uid,result,stamp);
+   return {...result,replayed:false};
+ });
+}
+export async function verifyRecoveryImportAdmin(store,actor){
+ assertStore(store);return store.runTransaction(tx=>assertAdmin(tx,actor));
 }

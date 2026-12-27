@@ -135,7 +135,7 @@
           <select id="login-user-select" required class="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-800 focus:border-[#0F1E4A] focus:bg-white focus:outline-none">
             <option value="">-- Choose Your Name --</option>
 
-            <optgroup label="Service Technicians (9)">
+            <optgroup label="Service Technicians (10)">
               <option value="A Vinoth">👨‍🔧 A Vinoth</option>
               <option value="Shanmugam Deepak">👨‍🔧 Shanmugam Deepak</option>
               <option value="Prabaharan Dhanapal">👨‍🔧 Prabaharan Dhanapal</option>
@@ -145,6 +145,7 @@
               <option value="NANDHA KUMAR">👨‍🔧 NANDHA KUMAR</option>
               <option value="Balakrishna">👨‍🔧 Balakrishna</option>
               <option value="GS">👨‍🔧 GS</option>
+              <option value="Muthukmar Murugesan">👨‍🔧 Muthukmar Murugesan</option>
             </optgroup>
           </select>
         </div>
@@ -1018,7 +1019,8 @@
       "Mariyaprakasam Ebienesr",
       "NANDHA KUMAR",
       "Balakrishna",
-      "GS"
+      "GS",
+      "Muthukmar Murugesan"
     ];
 
 
@@ -1116,7 +1118,7 @@
 
     async function initFirebase() {
       try {
-        // Default built-in Firebase Config for Sri Sakthi CRM so all 9 technicians auto-connect
+        // Default built-in Firebase Config for Sri Sakthi CRM so technicians auto-connect
         const defaultSriSakthiFirebase = {
           apiKey: "AIzaSyAgjdSJn1SEZ71zWGARE8wCSkgQRoebnnk",
           authDomain: "srisakthi-crm.firebaseapp.com",

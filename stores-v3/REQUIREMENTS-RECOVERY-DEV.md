@@ -198,3 +198,39 @@ the integrated desktop/Android application.
   reads and authorization, pagination/performance, production dashboard wiring,
   desktop/Android acceptance, tools/uniforms, complete import/export, backup/restore
   and all R01–R48 tests.
+
+## Increment 6 — company assets / tools and uniforms (2026-12-27)
+
+Phase 5 GitHub development workflow completed successfully, including its
+browser test job. R28/R44 candidate transactions and report computation added.
+The asset register is separate from spare parts, FIFO, credit note and good
+stock valuation. No live Firebase records, release or existing UI changed.
+
+- Exact approved categories: Uniform, Tool Kit / Tool Bag, Machine & Meter,
+  Safety Gear, SIM / ID Card. Canonical code retains leading zero/slash;
+  global case-normalized serial uniqueness enforced for tagged units (qty 1).
+  Untagged units can be replenished at same registered unit value; changed
+  valuation requires separate asset code/lot. Unknown unit value/deposit null.
+- Atomic admin registration, replenishment, technician-specific issue and
+  partial disposition with replay/operation conflict safeguards and append-only
+  assetEvents. Only New/Good/Serviceable items enter available stock or are
+  issued/returned as usable; damaged/lost dispositions require evidence and
+  remarks and do not increase usable stock. Date order, outstanding quantity,
+  active asset/technician and balance invariants validated.
+- Returned quantity goes back to available. Damage/loss closes custody and stays
+  separate; assignment mixed outcome status favors lost, then damaged, with all
+  counts retained. No auto write-off, recovery, repair, or money movements.
+  Deposit is nominal assigned per-unit value, not received cash or refund.
+- Asset report reconciles assignments to register, available/assigned/damaged/
+  lost balances & known values, technician-wise pending returns/deposit,
+  statement rows and search/filter. Generic CSV serializer from report model
+  can export these rows; UI export and native XLSX still pending. Adapter must
+  supply eventId from doc ID and a consistent complete snapshot.
+- Local selected tests 157 pass, 0 fail (8 new asset tests). Expanded isolated
+  admin-only read / no client write rules test; CI pending this checkpoint.
+  Fake transaction tests are not actual Admin SDK concurrent tests.
+- Candidate decisions (condition vocabulary, same-value lots, priority display
+  of mixed outcomes and monotonic dates) require owner acceptance. Separate
+  master edit/deactivate, damaged/lost repair/recovery/retirement, store-located
+  damage/loss and bulk assignment UI remain pending. No deposit payment or
+  asset accounting/finance integration authorized.

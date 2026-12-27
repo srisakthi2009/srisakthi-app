@@ -455,6 +455,121 @@ export async function postRecoveryAdjustment(store,actor,input){
    recordOperation(tx,c,uid,result,stamp);return {...result,replayed:false};
  });
 }
+// R28/R44 company asset inventory, entirely separate from spare-part stock.
+export const ASSET_CATEGORIES=Object.freeze(['Uniform','Tool Kit / Tool Bag','Machine & Meter','Safety Gear','SIM / ID Card']);
+const assetKey=code=>'AS_'+key(normalizeSku(code));
+const assetCount=(v,label)=>safeInt(v,label,0,1000000000);
+const usableCondition=v=>{if(!['New','Good','Serviceable'].includes(v))fail('Usable asset condition required');return v;};
+function assetBalance(a,assetId){
+ if(!a||a.assetId!==assetId||assetKey(a.code)!==assetId)fail('Asset identity mismatch');
+ for(const f of ['quantity','availableQty','assignedQty','damagedQty','lostQty'])assetCount(a[f],f);
+ if(a.availableQty+a.assignedQty+a.damagedQty+a.lostQty!==a.quantity)fail('Asset balance mismatch');
+ if(a.serial!==null&&a.quantity!==1)fail('Serialized asset must be unique');
+ return a;
+}
+// Register value in integer paise; optional unknown value/deposit remains null.
+export async function registerRecoveryAsset(store,actor,input){
+ assertStore(store);
+ const code=normalizeSku(input.code),assetId=assetKey(code);
+ const category=input.category;
+ if(!ASSET_CATEGORIES.includes(category))fail('Invalid asset category');
+ const serial=input.serial===null||input.serial===''?null:normalizeSku(input.serial);
+ const quantity=safeInt(input.quantity,'initial asset quantity',1,1000000);
+ if(serial!==null&&quantity!==1)fail('Serialized asset quantity must be one');
+ const c={type:'assetRegister',operationId:identifier(input.operationId,'operation ID'),code,
+  name:field(input.name,'asset name',160),category,serial,quantity,
+  unitValuePaise:input.unitValuePaise===null?null:safeInt(input.unitValuePaise,'asset unit value'),
+  depositPaise:input.depositPaise===null?null:safeInt(input.depositPaise,'deposit per unit'),
+  registeredDate:date(input.registeredDate),condition:usableCondition(input.condition),
+  reference:field(input.reference,'registration reference',160),remarks:field(input.remarks??'','remarks',500,true)};
+ return store.runTransaction(async tx=>{
+   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   if(await tx.get(path('assets',assetId)))fail('Asset code already registered');
+   const serialId=serial===null?null:'SER_'+key(serial);
+   if(serialId&&await tx.get(path('assetSerials',serialId)))fail('Asset serial already registered');
+   const stamp=store.timestamp();
+   tx.create(path('assets',assetId),{...c,assetId,active:true,availableQty:quantity,assignedQty:0,damagedQty:0,lostQty:0,lastEventDate:c.registeredDate,actor:uid,createdAt:stamp});
+   if(serialId)tx.create(path('assetSerials',serialId),{assetId,serial,createdAt:stamp});
+   tx.create(path('assetEvents','AE_'+key(c.operationId)),{...c,assetId,actor:uid,createdAt:stamp});
+   const result={assetId,availableQty:quantity};recordOperation(tx,c,uid,result,stamp);return {...result,replayed:false};
+ });
+}
+// Additional untagged units may be received only at the same registered valuation;
+// different valuation needs a distinct asset lot/code, preserving prior history.
+export async function receiveRecoveryAssetUnits(store,actor,input){
+ assertStore(store);
+ const code=normalizeSku(input.code),assetId=assetKey(code);
+ const c={type:'assetReceive',operationId:identifier(input.operationId,'operation ID'),code,
+  quantity:safeInt(input.quantity,'received quantity',1,1000000),eventDate:date(input.eventDate),
+  unitValuePaise:input.unitValuePaise===null?null:safeInt(input.unitValuePaise,'asset unit value'),
+  condition:usableCondition(input.condition),reference:field(input.reference,'receipt reference',160),remarks:field(input.remarks??'','remarks',500,true)};
+ return store.runTransaction(async tx=>{
+   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   const a=assetBalance(await tx.get(path('assets',assetId)),assetId);
+   if(a.active!==true||a.serial!==null)fail('Only active untagged asset may receive additional units');
+   if(c.unitValuePaise!==a.unitValuePaise)fail('New valuation requires distinct asset code');
+   if(c.eventDate<a.lastEventDate)fail('Backdated asset event');
+   const quantity=assetCount(a.quantity+c.quantity,'total quantity'),availableQty=assetCount(a.availableQty+c.quantity,'available quantity'),stamp=store.timestamp();
+   tx.update(path('assets',assetId),{quantity,availableQty,lastEventDate:c.eventDate,updatedAt:stamp});
+   tx.create(path('assetEvents','AE_'+key(c.operationId)),{...c,assetId,actor:uid,beforeAvailable:a.availableQty,afterAvailable:availableQty,createdAt:stamp});
+   const result={assetId,availableQty};recordOperation(tx,c,uid,result,stamp);return {...result,replayed:false};
+ });
+}
+export async function issueRecoveryAsset(store,actor,input){
+ assertStore(store);
+ const code=normalizeSku(input.code),assetId=assetKey(code);
+ const c={type:'assetIssue',operationId:identifier(input.operationId,'operation ID'),code,
+  technicianId:identifier(input.technicianId,'technician ID'),quantity:safeInt(input.quantity,'issue quantity',1,1000000),
+  issueDate:date(input.issueDate),condition:usableCondition(input.condition),
+  reference:field(input.reference,'issue reference',160),remarks:field(input.remarks??'','remarks',500,true)};
+ const assignmentId='AA_'+key(c.operationId);
+ return store.runTransaction(async tx=>{
+   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   const a=assetBalance(await tx.get(path('assets',assetId)),assetId);
+   const technician=await tx.get(path('technicians',c.technicianId));
+   if(a.active!==true||technician?.active!==true)fail('Active asset and technician required');
+   if(c.issueDate<a.lastEventDate)fail('Backdated asset event');
+   if(c.quantity>a.availableQty)fail('Insufficient available asset quantity');
+   const availableQty=a.availableQty-c.quantity,assignedQty=assetCount(a.assignedQty+c.quantity,'assigned quantity'),stamp=store.timestamp();
+   tx.create(path('assetAssignments',assignmentId),{...c,assignmentId,assetId,name:a.name,category:a.category,serial:a.serial,
+     unitValuePaise:a.unitValuePaise,depositPaise:a.depositPaise,outstandingQty:c.quantity,returnedQty:0,damagedQty:0,lostQty:0,status:'with technician',actor:uid,createdAt:stamp});
+   tx.update(path('assets',assetId),{availableQty,assignedQty,lastEventDate:c.issueDate,updatedAt:stamp});
+   tx.create(path('assetEvents','AE_'+key(c.operationId)),{...c,assetId,assignmentId,actor:uid,beforeAvailable:a.availableQty,afterAvailable:availableQty,createdAt:stamp});
+   const result={assetId,assignmentId,availableQty,assignedQty};recordOperation(tx,c,uid,result,stamp);return {...result,replayed:false};
+ });
+}
+// Good return increases availability. Damage/loss closes custody and remains
+// separately recorded, never silently returned to usable stock or to spare parts.
+export async function returnRecoveryAsset(store,actor,input){
+ assertStore(store);
+ const disposition=input.disposition;
+ if(!['returned','damaged','lost'].includes(disposition))fail('Invalid asset disposition');
+ const c={type:'assetReturn',operationId:identifier(input.operationId,'operation ID'),assignmentId:identifier(input.assignmentId,'assignment ID'),
+   technicianId:identifier(input.technicianId,'technician ID'),quantity:safeInt(input.quantity,'return quantity',1,1000000),disposition,
+   eventDate:date(input.eventDate),condition:disposition==='returned'?usableCondition(input.condition):field(input.condition,'return condition',160),
+   reference:field(input.reference,'return evidence',160),remarks:field(input.remarks??'','remarks',500,disposition==='returned')};
+ return store.runTransaction(async tx=>{
+   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   const assignment=await tx.get(path('assetAssignments',c.assignmentId));
+   if(!assignment||assignment.assignmentId!==c.assignmentId||assignment.technicianId!==c.technicianId)fail('Matching asset assignment required');
+   const a=assetBalance(await tx.get(path('assets',assignment.assetId)),assignment.assetId);
+   for(const f of ['quantity','outstandingQty','returnedQty','damagedQty','lostQty'])assetCount(assignment[f],f);
+   if(assignment.outstandingQty+assignment.returnedQty+assignment.damagedQty+assignment.lostQty!==assignment.quantity||
+      assignment.unitValuePaise!==a.unitValuePaise||assignment.serial!==a.serial)fail('Assignment balance/provenance mismatch');
+   if(c.eventDate<assignment.issueDate||c.eventDate<a.lastEventDate)fail('Backdated asset event');
+   if(c.quantity>assignment.outstandingQty||c.quantity>a.assignedQty)fail('Return exceeds outstanding asset quantity');
+   const outstandingQty=assignment.outstandingQty-c.quantity,assignedQty=a.assignedQty-c.quantity;
+   const returnedQty=assignment.returnedQty+(disposition==='returned'?c.quantity:0);
+   const damagedQty=assignment.damagedQty+(disposition==='damaged'?c.quantity:0);
+   const lostQty=assignment.lostQty+(disposition==='lost'?c.quantity:0);
+   const availableQty=a.availableQty+(disposition==='returned'?c.quantity:0),stamp=store.timestamp();
+   const status=outstandingQty?'with technician':lostQty?'lost':damagedQty?'damaged':'returned';
+   tx.update(path('assetAssignments',c.assignmentId),{outstandingQty,returnedQty,damagedQty,lostQty,status,lastReturnDate:c.eventDate,updatedAt:stamp});
+   tx.update(path('assets',a.assetId),{availableQty,assignedQty,damagedQty:a.damagedQty+(disposition==='damaged'?c.quantity:0),lostQty:a.lostQty+(disposition==='lost'?c.quantity:0),lastEventDate:c.eventDate,updatedAt:stamp});
+   tx.create(path('assetEvents','AE_'+key(c.operationId)),{...c,assetId:a.assetId,actor:uid,beforeOutstanding:assignment.outstandingQty,afterOutstanding:outstandingQty,beforeAvailable:a.availableQty,afterAvailable:availableQty,createdAt:stamp});
+   const result={assetId:a.assetId,assignmentId:c.assignmentId,outstandingQty,availableQty,status};recordOperation(tx,c,uid,result,stamp);return {...result,replayed:false};
+ });
+}
 // Adapter for a trusted Admin Firestore instance. Caller supplies verified project ID
 // from the server's configured Firebase app and a serverTimestamp factory.
 // No client permission is sufficient to invoke these functions; endpoint/auth work pending.

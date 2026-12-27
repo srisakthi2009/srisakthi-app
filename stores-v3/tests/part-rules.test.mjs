@@ -104,7 +104,7 @@ test('recovery schema admits admin reads but denies every client-side write',asy
  try{
   recoveryEnv=await initializeTestEnvironment({projectId:PROJECT,firestore:{host,port,rules:recoveryRules}});
   const root=['organizations',ORG,'recoveryV1','core'];
-  const kinds=['masters','suppliers','balances','batches','receipts','ledger','operations','openings','technicians','technicianIssues','technicianOutstanding','technicianReturns','defectiveClaims','defectiveLinks','defectiveEvents','adjustments'];
+  const kinds=['masters','suppliers','balances','batches','receipts','ledger','operations','openings','technicians','technicianIssues','technicianOutstanding','technicianReturns','defectiveClaims','defectiveLinks','defectiveEvents','adjustments','assets','assetSerials','assetAssignments','assetEvents'];
   await recoveryEnv.withSecurityRulesDisabled(async ctx=>{
    for(const kind of kinds)await setDoc(doc(ctx.firestore(),...root,kind,'sample'),{synthetic:true});
   });

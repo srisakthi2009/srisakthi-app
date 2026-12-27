@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ROOT,postRecoveryPurchase,postRecoveryStockOut,postRecoveryOpening,postRecoveryTechnicianIssue,postRecoveryTechnicianReturn,postRecoveryDefectiveIntake,advanceRecoveryDefectiveClaim,summarizeRecoveryClaims,postRecoveryAdjustment,DEFECTIVE_STATUSES,createRecoveryAdminStore,MAX_FIFO_BATCHES} from '../src/services/recovery-posting.mjs';
+import {ROOT,postRecoveryPurchase,postRecoveryStockOut,postRecoveryOpening,postRecoveryTechnicianIssue,postRecoveryTechnicianReturn,postRecoveryDefectiveIntake,advanceRecoveryDefectiveClaim,summarizeRecoveryClaims,postRecoveryAdjustment,DEFECTIVE_STATUSES,registerRecoveryAsset,receiveRecoveryAssetUnits,issueRecoveryAsset,returnRecoveryAsset,createRecoveryAdminStore,MAX_FIFO_BATCHES} from '../src/services/recovery-posting.mjs';
+import {buildRecoveryAssetReport,filterRecoveryAssetRows} from '../src/services/recovery-asset-report.mjs';
 import {partDocumentId} from '../src/services/part-model.mjs';
 const org='organizations/sri-sakthi-electronics', p=(c,id)=>ROOT+'/'+c+'/'+id;
 const actor={uid:'admin',provider:'password'};
@@ -310,4 +311,83 @@ test('adjustment rejects nonadmin, missing reason/evidence, negative count, and 
  await assert.rejects(postRecoveryAdjustment(f.store,actor,adjust('AD1',3,-1)),/Invalid counted/);
  await assert.rejects(postRecoveryAdjustment(f.store,actor,adjust('AD1',3,4,'Missing Stock')),/cannot increase/);
  assert.equal(stockQty(f),3);
+});
+const asset=(op='AS1',code='0001',overrides={})=>({operationId:op,code,name:'Demo uniform',category:'Uniform',serial:null,
+ quantity:5,unitValuePaise:20000,depositPaise:5000,registeredDate:'2026-12-01',condition:'Good',reference:'OPEN-ASSET',...overrides});
+const assetIssue=(op='AI1',quantity=2,code='0001')=>({operationId:op,code,technicianId:'TECH1',quantity,issueDate:'2026-12-02',condition:'Good',reference:'ASSET-ISSUE'});
+const assetReturn=(assignmentId,op='AR1',disposition='returned',quantity=1)=>({operationId:op,assignmentId,technicianId:'TECH1',quantity,disposition,eventDate:'2026-12-03',condition:disposition==='returned'?'Good':disposition,reference:'ASSET-RETURN',remarks:'Verified'});
+const assetsOf=f=>f.entries().filter(([k])=>k.startsWith(ROOT+'/assets/')).map(([,v])=>v);
+function assetReport(f){
+ const rows=c=>f.entries().filter(([k])=>k.startsWith(ROOT+'/'+c+'/')).map(([k,v])=>({...v,...(c==='assetEvents'?{eventId:k.split('/').at(-1)}:{})}));
+ return buildRecoveryAssetReport({complete:true,assets:rows('assets'),assetAssignments:rows('assetAssignments'),assetEvents:rows('assetEvents')});
+}
+test('asset registration exact categories, leading-zero code, integer value and separate spare stock',async()=>{
+ const f=fake();const r=await registerRecoveryAsset(f.store,actor,asset());
+ assert.equal(r.availableQty,5);assert.equal(assetsOf(f)[0].code,'0001');assert.equal(stockQty(f),0);
+ assert.deepEqual(await registerRecoveryAsset(f.store,actor,asset()),{...r,replayed:true});
+ await assert.rejects(registerRecoveryAsset(f.store,actor,asset('AS2')),/code already/);
+ await assert.rejects(registerRecoveryAsset(f.store,actor,asset('AS3','0002',{category:'Other'})),/category/);
+ await assert.rejects(registerRecoveryAsset(f.store,actor,asset('AS3','0002',{unitValuePaise:0.5})),/unit value/);
+ await assert.rejects(registerRecoveryAsset(f.store,actor,asset('AS3','0002',{condition:'Damaged'})),/Usable asset condition/);
+});
+test('serialized asset unique globally, quantity exactly one; duplicate assignment blocked',async()=>{
+ const f=fake();await registerRecoveryAsset(f.store,actor,asset('AS1','M001',{category:'Machine & Meter',serial:'000/abc',quantity:1}));
+ await assert.rejects(registerRecoveryAsset(f.store,actor,asset('AS2','M002',{serial:'000/ABC',quantity:1})),/serial already/);
+ await assert.rejects(registerRecoveryAsset(f.store,actor,asset('AS3','M003',{serial:'000/DEF',quantity:2})),/quantity must be one/);
+ const results=await Promise.allSettled([issueRecoveryAsset(f.store,actor,assetIssue('I1',1,'M001')),issueRecoveryAsset(f.store,actor,assetIssue('I2',1,'M001'))]);
+ assert.equal(results.filter(x=>x.status==='fulfilled').length,1);assert.equal(assetsOf(f)[0].assignedQty,1);
+});
+test('bulk intake preserves unit valuation and refuses serial/restock or changed rate',async()=>{
+ const f=fake();await registerRecoveryAsset(f.store,actor,asset());
+ const input={operationId:'IN1',code:'0001',quantity:3,eventDate:'2026-12-02',unitValuePaise:20000,condition:'Good',reference:'RECEIPT'};
+ const r=await receiveRecoveryAssetUnits(f.store,actor,input);assert.equal(r.availableQty,8);
+ assert.deepEqual(await receiveRecoveryAssetUnits(f.store,actor,input),{...r,replayed:true});
+ await assert.rejects(receiveRecoveryAssetUnits(f.store,actor,{...input,operationId:'IN2',unitValuePaise:22000}),/distinct asset code/);
+});
+test('asset issue and partial return maintain balances; retry and over-return denied',async()=>{
+ const f=fake();await registerRecoveryAsset(f.store,actor,asset());
+ const i=await issueRecoveryAsset(f.store,actor,assetIssue());
+ assert.deepEqual(await issueRecoveryAsset(f.store,actor,assetIssue()),{...i,replayed:true});
+ assert.equal(i.availableQty,3);assert.equal(i.assignedQty,2);
+ const r=await returnRecoveryAsset(f.store,actor,assetReturn(i.assignmentId));
+ assert.equal(r.availableQty,4);assert.equal(r.outstandingQty,1);
+ assert.deepEqual(await returnRecoveryAsset(f.store,actor,assetReturn(i.assignmentId)),{...r,replayed:true});
+ await assert.rejects(returnRecoveryAsset(f.store,actor,assetReturn(i.assignmentId,'AR2','returned',2)),/exceeds outstanding/);
+ assert.equal(stockQty(f),0);
+});
+test('damage and lost assets never increase available or enter defective/CN stock',async()=>{
+ const f=fake();await registerRecoveryAsset(f.store,actor,asset());
+ const i=await issueRecoveryAsset(f.store,actor,assetIssue('I1',3));
+ await returnRecoveryAsset(f.store,actor,assetReturn(i.assignmentId,'R1','damaged',1));
+ await returnRecoveryAsset(f.store,actor,assetReturn(i.assignmentId,'R2','lost',2));
+ const a=assetsOf(f)[0];assert.equal(a.availableQty,2);assert.equal(a.damagedQty,1);assert.equal(a.lostQty,2);assert.equal(a.assignedQty,0);
+ assert.equal(f.entries().filter(([k])=>k.startsWith(ROOT+'/defectiveClaims/')).length,0);
+ assert.equal(stockQty(f),0);
+});
+test('asset authorization, wrong technician, backdate, and missing damage remarks rejected',async()=>{
+ const f=fake();
+ await assert.rejects(registerRecoveryAsset(f.store,{uid:'viewer',provider:'password'},asset()),/admin/);
+ await registerRecoveryAsset(f.store,actor,asset());
+ await assert.rejects(issueRecoveryAsset(f.store,actor,{...assetIssue(),technicianId:'OTHER'}),/Active asset and technician/);
+ const i=await issueRecoveryAsset(f.store,actor,assetIssue());
+ await assert.rejects(returnRecoveryAsset(f.store,actor,{...assetReturn(i.assignmentId),technicianId:'OTHER'}),/Matching asset assignment/);
+ await assert.rejects(returnRecoveryAsset(f.store,actor,{...assetReturn(i.assignmentId),eventDate:'2026-12-01'}),/Backdated/);
+ await assert.rejects(returnRecoveryAsset(f.store,actor,{...assetReturn(i.assignmentId,'AR1','damaged'),remarks:''}),/Invalid remarks/);
+ assert.equal(assetsOf(f)[0].assignedQty,2);
+});
+test('asset report reconciles custody, separate value and nominal deposit; history searchable',async()=>{
+ const f=fake();await registerRecoveryAsset(f.store,actor,asset());
+ const i=await issueRecoveryAsset(f.store,actor,assetIssue('I1',3));
+ await returnRecoveryAsset(f.store,actor,assetReturn(i.assignmentId,'R1','returned',1));
+ const r=assetReport(f);assert.equal(r.summary.registered.quantity,5);assert.equal(r.summary.available.quantity,3);
+ assert.equal(r.summary.assigned.knownValuePaise,'40000');assert.equal(r.summary.outstandingNominalDeposit.knownValuePaise,'10000');
+ assert.equal(r.pending[0].quantity,2);assert.equal(r.technicians[0].quantity,2);assert.equal(r.statement.length,3);
+ assert.equal(filterRecoveryAssetRows(r.statement,{technicianId:'TECH1'}).length,2);
+});
+test('unknown valuation and deposit remain explicit, missing custody snapshot rejected',async()=>{
+ const f=fake();await registerRecoveryAsset(f.store,actor,asset('AS1','0001',{unitValuePaise:null,depositPaise:null}));
+ await issueRecoveryAsset(f.store,actor,assetIssue());
+ const r=assetReport(f);assert.equal(r.summary.assigned.unknownRateQty,2);assert.equal(r.pending[0].valuePaise,null);
+ assert.equal(r.pending[0].nominalDepositPaise,null);
+ assert.throws(()=>buildRecoveryAssetReport({complete:true,assets:assetsOf(f),assetAssignments:[],assetEvents:[]}),/does not reconcile/);
 });

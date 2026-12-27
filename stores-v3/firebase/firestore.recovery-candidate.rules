@@ -12,7 +12,7 @@ service cloud.firestore {
     }
     match /organizations/sri-sakthi-electronics/recoveryV1/core/{kind}/{recordId} {
       function visibleCollection() {
-        return kind in ['masters','suppliers','balances','batches','receipts','ledger','operations','openings','technicians','technicianIssues','technicianOutstanding','technicianReturns','defectiveClaims','defectiveLinks','defectiveEvents','adjustments'];
+        return kind in ['masters','suppliers','balances','batches','receipts','ledger','operations','openings','technicians','technicianIssues','technicianOutstanding','technicianReturns','defectiveClaims','defectiveLinks','defectiveEvents','adjustments','assets','assetSerials','assetAssignments','assetEvents'];
       }
       allow get: if activeAdmin() && visibleCollection();
       allow list: if activeAdmin() && visibleCollection() && request.query.limit <= 100;

@@ -24,6 +24,7 @@ function fake(){
      const result=await fn({
        async get(k){read();return copy.get(k)??null},
        async activeBatches(id,limit){read();return [...copy].filter(([k,v])=>k.startsWith(ROOT+'/batches/')&&v.partId===id&&v.quantity>0).map(([,v])=>v).slice(0,limit)},
+       async scan(kind,limit){read();return [...copy].filter(([k])=>k.startsWith(ROOT+'/'+kind+'/')).map(([k,data])=>({id:k.split('/').at(-1),data})).slice(0,limit)},
        async allBatches(id,limit){read();return [...copy].filter(([k,v])=>k.startsWith(ROOT+'/batches/')&&v.partId===id).map(([,v])=>v).slice(0,limit)},
        create(k,v){write();if(copy.has(k))throw Error('Duplicate document');copy.set(k,v)},
        set(k,v){write();copy.set(k,v)},
@@ -714,4 +715,67 @@ test('shared claim transition choices match server rules and demo is read-only f
  assert.deepEqual(nextClaimStatuses('Under Company Inspection'),['Warranty Approved','Warranty Rejected']);assert.deepEqual(nextClaimStatuses('Warranty Rejected'),['Closed']);assert.deepEqual(nextClaimStatuses('Closed'),[]);
  const demo=createDemoClient();assert.equal((await demo.call('workflowRows',{kind:'outstanding'})).rows[0].sku,'0003');assert.equal((await demo.call('assetReport',{})).summary.assigned.quantity,1);
  for(const action of ['technicianIssue','technicianReturn','defectiveIntake','defectiveStatus','adjustment','assetRegister','assetIssue','assetReturn','backupPause','backupResume'])await assert.rejects(demo.call(action,{}),/read-only/);
+});
+
+import {postRecoveryMasterUpdate} from '../src/services/recovery-posting.mjs';
+import {buildRecoveryLedger,filterRecoveryLedger} from '../src/services/recovery-ledger-model.mjs';
+const editPart=(op='EDIT1',expectedRevision=0,active=true,overrides={})=>{
+ const {active:ignored,...record}=master(sku);return {operationId:op,kind:'masters',key:sku,expectedRevision,active,reason:'Owner verified change',record:{...record,...overrides}};
+};
+test('master edit revision/audit preserves historical rate and affects future receipts only',async()=>{
+ const {run,f}=serverFixture();await run('purchase',purchase());const change=editPart('EDIT1',0,true,{fixedRatePaise:4500});
+ assert.equal((await run('masterDirectory',{kind:'masters',search:'0001/A'})).rows[0].revision,0);
+ const r=await run('masterUpdate',change);assert.equal(r.revision,1);assert.deepEqual(await run('masterUpdate',change),{...r,replayed:true});
+ await assert.rejects(run('masterUpdate',editPart('EDIT2',0,true,{fixedRatePaise:5000})),/Stale/);
+ await assert.rejects(run('masterUpdate',editPart('EDIT3',1,true,{sku:'0009'})),/identity/);
+ await assert.rejects(run('masterUpdate',editPart('EDIT4',1,true,{fixedRatePaise:5000}),'viewer'),/admin/);
+ await run('purchase',purchase('P2','INV-2',[{sku,quantity:1}]));
+ const rates=f.entries().filter(([k])=>k.startsWith(ROOT+'/batches/')).map(([,v])=>v.fixedRatePaise);assert.deepEqual(rates,[2500,4500]);
+ const audit=(await run('masterAudit',{kind:'masters',key:sku})).rows;assert.equal(audit.length,1);assert.equal(audit[0].before.fixedRatePaise,2500);assert.equal(audit[0].after.fixedRatePaise,4500);assert.equal(audit[0].reason,change.reason);
+ assert.equal((await run('masterDirectory',{kind:'masters',search:sku})).rows[0].fixedRatePaise,4500);
+ await assert.rejects(run('masterDirectory',{kind:'members'}),/Unknown/);
+});
+test('deactivation blocks store and technician stock, permits empty part then reactivation',async()=>{
+ const f=fake();await postRecoveryPurchase(f.store,actor,purchase());
+ await assert.rejects(postRecoveryMasterUpdate(f.store,actor,editPart('DEACT',0,false)),/store stock/);
+ const issue=await postRecoveryTechnicianIssue(f.store,actor,techIssue('TI',3));
+ await assert.rejects(postRecoveryMasterUpdate(f.store,actor,editPart('DEACT',0,false)),/technician/);
+ await postRecoveryTechnicianReturn(f.store,actor,techReturn(issue.slipId,'RET','Used / Consumed',3));
+ const r=await postRecoveryMasterUpdate(f.store,actor,editPart('DEACT',0,false));assert.equal(r.active,false);
+ await assert.rejects(postRecoveryPurchase(f.store,actor,purchase('NEXT','INV-2')),/Active master/);
+ assert.equal((await postRecoveryMasterUpdate(f.store,actor,editPart('REACT',1,true))).active,true);
+});
+test('technician deactivation blocks assigned assets, edits supplier without deleting identity',async()=>{
+ const f=fake();f.set(p('technicians','TECH1'),{id:'TECH1',name:'Tech',phone:'',active:true});f.set(p('suppliers','S1'),{id:'S1',name:'Supplier',phone:'',address:'',active:true});
+ await registerRecoveryAsset(f.store,actor,asset());await issueRecoveryAsset(f.store,actor,assetIssue());
+ const tech={operationId:'TECH-OFF',kind:'technicians',key:'TECH1',expectedRevision:0,active:false,reason:'Inactive',record:{id:'TECH1',name:'Tech',phone:''}};
+ await assert.rejects(postRecoveryMasterUpdate(f.store,actor,tech),/outstanding assets/);
+ const sup={operationId:'SUP-OFF',kind:'suppliers',key:'S1',expectedRevision:0,active:false,reason:'Inactive',record:{id:'S1',name:'Supplier',phone:'',address:''}};
+ await postRecoveryMasterUpdate(f.store,actor,sup);assert.equal(f.read(p('suppliers','S1')).active,false);
+ await assert.rejects(postRecoveryPurchase(f.store,actor,purchase()),/supplier/);
+});
+test('backup validates updated master revision history and rejects missing or tampered audit',async()=>{
+ const f=await backupFixture();
+ await postRecoveryMasterUpdate(f.store,actor,editPart('RATE',0,true,{fixedRatePaise:4000}));
+ const s=backupSnapshot(f);assert.equal(verifyRecoveryBackup(createRecoveryBackup(s)).body.records.masterEvents.length,1);
+ const tampered=structuredClone(s);tampered.records.masterEvents[0].data.after.fixedRatePaise=999;
+ assert.throws(()=>createRecoveryBackup(tampered),/history|audit/);
+ const missing=structuredClone(s);missing.records.masterEvents=[];assert.throws(()=>createRecoveryBackup(missing),/Missing master update history/);
+});
+test('ledger derives business dates and historical values for every movement including consumed custody',async()=>{
+ const f=await backupFixture(),s=backupSnapshot(f);const identity={masters:'partId',ledger:'ledgerId',receipts:'receiptId',openings:'partId',technicianIssues:'slipId',technicianReturns:'returnId'};
+ const snapshot={complete:true,...Object.fromEntries(Object.entries(identity).map(([kind,key])=>[kind,s.records[kind].map(({id,data})=>({...data,[key]:id}))]))};
+ const rows=buildRecoveryLedger(snapshot);assert.equal(rows.length,s.records.ledger.length);assert.equal(new Set(rows.map(x=>x.type)).size,6);
+ const used=rows.find(r=>r.disposition==='Used / Consumed');assert.equal(used.storeIn,0);assert.equal(used.storeOut,0);assert.equal(used.quantity,1);
+ const pur=rows.find(r=>r.type==='purchase');assert.equal(pur.businessDate,'2026-10-01');assert.equal(pur.knownValuePaise,'7500');
+ assert.equal(filterRecoveryLedger(rows,{type:'purchase',search:'0001/A',from:'2026-10-01',to:'2026-10-01'}).length,1);
+ assert.throws(()=>filterRecoveryLedger(rows,{from:'2026-12-27',to:'2026-01-01'}),/date range/);
+ const bad=structuredClone(snapshot);bad.receipts=[];assert.throws(()=>buildRecoveryLedger(bad),/source/);
+});
+test('ledger API admin-only filtered export, demo reads and no update write',async()=>{
+ const {run}=serverFixture();await run('purchase',purchase());await run('stockOut',out());
+ const {rows}=await run('ledgerReport',{filters:{type:'purchase'}});assert.equal(rows.length,1);assert.equal(rows[0].sku,sku);
+ assert.match((await run('ledgerReport',{filters:{type:'purchase'},csv:true})).csv,/0001\/A/);
+ await assert.rejects(run('ledgerReport',{},'viewer'),/admin/);await assert.rejects(run('ledgerReport',{filters:{collection:'members'}}),/Unexpected/);
+ const demo=createDemoClient();assert.equal((await demo.call('masterDirectory',{kind:'masters',search:'0001'})).rows.length,1);assert.equal((await demo.call('ledgerReport',{filters:{type:'purchase'}})).rows.length,1);await assert.rejects(demo.call('masterUpdate',{}),/read-only/);
 });

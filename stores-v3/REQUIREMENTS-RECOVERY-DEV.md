@@ -413,3 +413,31 @@ and Firebase SDK integration remain pending.
   real restore, actual login/HTTPS hosting and Android build, actual logo,
   complete requirement acceptance. Some screens use bounded snapshot selects,
   not scalable paginated lookup; no production data migration.
+
+## Phase 9C1 — Master maintenance, ledger and requirements traceability (27 Dec 2026 IST)
+
+- Phase 9B2 GitHub workflow completed successfully. Revisioned admin master
+  edits/deactivation/reactivation with mandatory reason, immutable identity,
+  stale revision guard, atomic operation replay and before/after audit.
+  Deactivation blocked for store stock, technician custody, unresolved/in-store
+  defective stock and technician asset custody. New fixed-rate updates affect
+  future purchases only; historical snapshots unchanged. No physical deletes.
+- Admin allowlisted master directory/audit view and filtered ledger projection
+  (opening, purchase, stock out, technician issue/return, adjustment), business
+  date, current descriptive fields explicitly distinguished from historical
+  valuation, store delta and reference/actor. CSV of exact loaded rows.
+  Purchase history available as ledger movement filter; not supplier invoice
+  accounting. Uses bounded consistent snapshots, no partial scan results.
+- Backup validation understands revision chain and rejects missing/tampered
+  master update history; prior revision-zero records remain compatible.
+- 288 local selected model/fake-server tests passed / 0 failed; syntax checks
+  passed. Desktop/mobile demo master edit and ledger export browser checks
+  added; Chromium unavailable locally, new GitHub CI pending. No live DEV
+  database mutation or deployment. Existing production/main/Invoice/CRM untouched.
+- R01–R48 row-by-row candidate/partial/deferred register:
+  REQUIREMENTS-ACCEPTANCE-DEV.md. These labels are NOT accepted or fully tested
+  requirements. All real end-to-end acceptance remains open.
+- Next 9C2: native Excel workbook import/export, full asset/event/history
+  exports, inactive old-part lookup and additional acceptance checks. Actual
+  login/endpoint, live DEV emulator/SDK and isolated real restore remain
+  mandatory before approval. No production release or Android build yet.

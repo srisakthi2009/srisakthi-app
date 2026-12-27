@@ -2,7 +2,7 @@
 // Never connects to Firebase. A trusted, complete consistent snapshot adapter is
 // still required; a checksum is not proof of completeness or authenticity.
 import {createHash} from 'node:crypto';
-import {ROOT,DEFECTIVE_STATUSES} from './recovery-posting.mjs';
+import {ROOT,DEFECTIVE_STATUSES,masterView} from './recovery-posting.mjs';
 import {partDocumentId} from './part-model.mjs';
 import {buildRecoveryReport} from './recovery-report-model.mjs';
 import {buildRecoveryAssetReport} from './recovery-asset-report.mjs';
@@ -154,7 +154,23 @@ function reconcile(records,asOf){
  for(const [id,a] of m.assets){const h=assetHistory.get(id);if(!h||h.registered!==1||['quantity','availableQty','assignedQty','damagedQty','lostQty'].some(k=>h[k]!==a[k]))fail('Asset event history mismatch');}
  for(const [id,a] of m.assetAssignments){const h=assignmentHistory.get(id);if(!h||h.issues!==1||['quantity','returnedQty','damagedQty','lostQty'].some(k=>h[k]!==a[k]))fail('Assignment event history mismatch');}
 
- for(const [,e] of m.masterEvents){const o=get('operations',e.operationId);if(o.type!=='masterCreate'||o.actor!==e.actor)fail('Master event provenance mismatch');eventsByOp.set(e.operationId,true);if(!['masters','suppliers','technicians'].includes(e.kind))fail('Invalid master event');get(e.kind,e.id);}
+ const masterUpdates=new Map();
+ for(const [,e] of m.masterEvents){
+  const o=get('operations',e.operationId);if(o.actor!==e.actor||!['masters','suppliers','technicians'].includes(e.kind))fail('Invalid master event');
+  if(e.action==='create'&&o.type==='masterCreate'){get(e.kind,e.id);}
+  else if(e.action==='update'&&o.type==='masterUpdate'){
+   const current=get(e.kind,e.id),before=masterView(e.kind,e.id,e.before),after=masterView(e.kind,e.id,e.after);
+   if(!same(before,e.before)||!same(after,e.after)||after.revision!==before.revision+1||e.revision!==after.revision||typeof e.reason!=='string'||!e.reason.trim()||!same(o.result,{kind:e.kind,id:e.id,revision:e.revision,active:after.active}))fail('Invalid master update audit');
+   const key=e.kind+'/'+e.id,list=masterUpdates.get(key)??[];list.push(e);masterUpdates.set(key,list);
+  }else fail('Master event provenance mismatch');
+  eventsByOp.set(e.operationId,true);
+ }
+ for(const [key,list] of masterUpdates){
+  list.sort((a,b)=>a.revision-b.revision);if(list[0].revision!==1)fail('Master revision history missing');
+  for(let i=1;i<list.length;i++)if(!same(list[i-1].after,list[i].before))fail('Master revision chain mismatch');
+  const e=list.at(-1);if(!same(masterView(e.kind,e.id,get(e.kind,e.id)),e.after))fail('Master history does not match current master');
+ }
+ for(const kind of ['masters','suppliers','technicians'])for(const [id,r] of m[kind])if((r.revision??0)>0&&!masterUpdates.has(kind+'/'+id))fail('Missing master update history');
  for(const [id] of m.operations)if(!eventsByOp.has(id))fail('Orphan operation');
  return {good:report.good,cn:report.cn,aging:report.aging,unreconciledCount:report.unreconciledCount,assets:assets.summary};
 }

@@ -1,6 +1,7 @@
 // Browser-side development API adapter. No Firebase admin credentials, no
 // global token storage. Host must supply a verified DEV Firebase login token.
 // No default live connection: sample app uses createDemoClient.
+import {filterRecoveryLedger} from '../services/recovery-ledger-model.mjs';
 import {buildRecoveryReport,selectRecoveryReport,recoveryReportCSV} from '../services/recovery-report-model.mjs';
 import {buildRecoveryAssetReport,filterRecoveryAssetRows} from '../services/recovery-asset-report.mjs';
 import {DEMO_SNAPSHOT} from '../services/recovery-report-demo.mjs';
@@ -27,6 +28,15 @@ export function createDemoClient(){
   if(action==='workflowRows'&&Object.hasOwn(demoRows,input.kind))return {rows:structuredClone(demoRows[input.kind])};
   if(action==='assetReport'){const pending=filterRecoveryAssetRows(asset.pending,input.filters);return input.csv?{csv:recoveryReportCSV(pending)}:structuredClone({...asset,pending});}
   if(action==='backupStatus')return {paused:false,owned:false,pauseId:null};
+  if(action==='masterDirectory'){
+   const groups={masters:DEMO_SNAPSHOT.masters.map(m=>({...validateRecoveryPart({...m,maxStock:30,location:'Demo rack A1',fixedRatePaise:DEMO_SNAPSHOT.batches.find(x=>x.sku===m.sku&&x.fixedRatePaise!==null)?.fixedRatePaise??10000}),revision:0})),suppliers:[{id:'DEMO-S1',name:'Demo supplier',phone:'',address:'',active:true,revision:0}],technicians:[{...demoRows.technicians[0],phone:'',revision:0}]};
+   if(!Object.hasOwn(groups,input.kind))fail('Unknown master kind');const q=(input.search??'').toLowerCase();return {rows:structuredClone(groups[input.kind].filter(r=>!q||[r.sku,r.id,r.name,r.brand,r.category].some(v=>String(v??'').toLowerCase().includes(q))))};
+  }
+  if(action==='masterAudit')return {rows:[]};
+  if(action==='ledgerReport'){
+   const rows=filterRecoveryLedger([{ledgerId:'DEMO-L1',businessDate:'2026-12-20',type:'purchase',sku:'0001',currentDescription:'Demo drain pump',currentBrand:'Haier',currentGroup:'Washing Machine',quantity:2,storeIn:2,storeOut:0,beforeQty:6,afterQty:8,knownValuePaise:'52000',unknownRateQty:0,reference:'DEMO-INVOICE',invoiceDate:'2026-12-20',supplierId:'DEMO-S1',technicianId:'',disposition:'',reason:'',remarks:'',operationId:'DEMO-OP1',actor:'demo'}],input.filters);
+   return input.csv?{csv:recoveryReportCSV(rows)}:{rows:structuredClone(rows)};
+  }
   if(action==='masterLookup'){
    const sku=normalizeSku(input.sku),m=DEMO_SNAPSHOT.masters.find(x=>x.sku===sku);
    if(!m)fail('Demo part not found. Try 0001 or 0002.');

@@ -6,3 +6,4 @@
 /* Longer workflow navigation remains reachable on shorter desktop viewports. */
 @media(min-width:761px){.side{overflow-y:auto}.nav{flex-shrink:0}}
 .toolbar button[aria-pressed="true"]{background:#173c5b;color:white;border-color:#173c5b}
+pre.review{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;font-size:12px}

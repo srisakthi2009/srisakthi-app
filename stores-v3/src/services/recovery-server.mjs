@@ -2,6 +2,7 @@
 // Factory inputs are deployment configuration, never request body values.
 // No server listener, hosting, live Firebase access or production restore.
 import * as posting from './recovery-posting.mjs';
+import {buildRecoveryLedger,filterRecoveryLedger} from './recovery-ledger-model.mjs';
 import {normalizeSku,partDocumentId} from './part-model.mjs';
 import {resolvePurchaseLine,validateRecoveryPart} from './recovery-stock-model.mjs';
 import {buildRecoveryReport,selectRecoveryReport,recoveryReportCSV} from './recovery-report-model.mjs';
@@ -16,6 +17,7 @@ const plain=o=>o!==null&&typeof o==='object'&&(Object.getPrototypeOf(o)===Object
 const exact=(o,keys)=>plain(o)&&Object.keys(o).every(k=>keys.includes(k));
 const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const actions=Object.freeze({
+ masterUpdate:[posting.postRecoveryMasterUpdate,['operationId','kind','key','record','active','expectedRevision','reason']],
  masterCreate:[posting.postRecoveryMasterCreate,['operationId','kind','record']],
  opening:[posting.postRecoveryOpening,['operationId','sku','quantity','countDate','source','reference','batches','verified']],
  purchase:[posting.postRecoveryPurchase,['operationId','supplierId','invoiceNo','invoiceDate','inwardDate','orderType','taxPaise','remarks','lines','reviewedLines']],
@@ -30,6 +32,8 @@ const actions=Object.freeze({
  assetIssue:[posting.issueRecoveryAsset,['operationId','code','technicianId','quantity','issueDate','condition','reference','remarks']],
  assetReturn:[posting.returnRecoveryAsset,['operationId','assignmentId','technicianId','quantity','disposition','eventDate','condition','reference','remarks']]
 });
+const MASTER_KINDS=['masters','suppliers','technicians'];
+const LEDGER_COLLECTIONS=['masters','ledger','receipts','openings','technicianIssues','technicianReturns'];
 const REPORT_COLLECTIONS=['masters','balances','batches','technicianOutstanding','defectiveClaims','receipts'];
 const ASSET_COLLECTIONS=['assets','assetAssignments','assetEvents'];
 const WORKFLOW_ROWS=Object.freeze({
@@ -41,7 +45,7 @@ const WORKFLOW_ROWS=Object.freeze({
  technicians:['technicians',['id','name','active']]
 });
 const IMPORT_COLLECTIONS=['masters','suppliers','technicians','balances','openings','receipts','batches'];
-const identity={masters:'partId',balances:'partId',batches:'batchId',receipts:'receiptId',technicianOutstanding:'lineId',defectiveClaims:'claimId',suppliers:'id',technicians:'id',assetEvents:'eventId',assets:'assetId',assetAssignments:'assignmentId'};
+const identity={ledger:'ledgerId',openings:'partId',technicianIssues:'slipId',technicianReturns:'returnId',masters:'partId',balances:'partId',batches:'batchId',receipts:'receiptId',technicianOutstanding:'lineId',defectiveClaims:'claimId',suppliers:'id',technicians:'id',assetEvents:'eventId',assets:'assetId',assetAssignments:'assignmentId'};
 const asOf=now=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
 function fromRecords(records){
  return Object.fromEntries(Object.entries(records).map(([kind,list])=>[kind,list.map(({id,data})=>{
@@ -127,6 +131,22 @@ export function createRecoveryServer({auth,db,serverTimestamp,Timestamp,now=()=>
     if(state.paused!==true||!id(state.pauseId))fail('Invalid backup control state');
     return {paused:true,owned:state.owner===uid,pauseId:state.owner===uid?state.pauseId:null};
    });
+  }
+  if(action==='masterDirectory'){
+   checkKeys(input,['kind','search']);if(!MASTER_KINDS.includes(input.kind))fail('Unknown master kind');
+   if(input.search!==undefined&&(typeof input.search!=='string'||input.search.length>160))fail('Invalid search');
+   const snap=await read(actor,[input.kind]),q=(input.search??'').trim().toLowerCase();
+   const rows=snap.records[input.kind].map(({id,data})=>posting.masterView(input.kind,id,data)).filter(r=>!q||[r.sku,r.id,r.name,r.brand,r.category].some(x=>String(x??'').toLowerCase().includes(q)));
+   return {rows};
+  }
+  if(action==='masterAudit'){
+   checkKeys(input,['kind','key']);if(!MASTER_KINDS.includes(input.kind))fail('Unknown master kind');
+   const target=input.kind==='masters'?partDocumentId(input.key):input.key;if(input.kind!=='masters'&&!id(target))fail('Invalid master ID');
+   const snap=await read(actor,['masterEvents']);return {rows:snap.records.masterEvents.map(({data})=>data).filter(r=>r.kind===input.kind&&r.id===target).sort((a,b)=>(b.revision??0)-(a.revision??0))};
+  }
+  if(action==='ledgerReport'){
+   checkKeys(input,['filters','csv']);const snap=await read(actor,LEDGER_COLLECTIONS),report=buildRecoveryLedger({...fromRecords(snap.records),complete:true}),rows=filterRecoveryLedger(report,filters(input.filters,['search','type','from','to','brand','category','technicianId','supplierId']));
+   return input.csv===true?{csv:recoveryReportCSV(rows)}:{rows};
   }
   if(action==='workflowRows'){
    checkKeys(input,['kind']);if(!own(WORKFLOW_ROWS,input.kind))fail('Unknown workflow view');

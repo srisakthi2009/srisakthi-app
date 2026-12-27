@@ -1,4 +1,6 @@
 import {PRODUCT_GROUPS,AGE_BUCKETS,validateRecoveryPart} from '../services/recovery-stock-model.mjs';
+import {LEDGER_TYPES} from '../services/recovery-ledger-model.mjs';
+import {recoveryReportCSV} from '../services/recovery-report-model.mjs';
 import {REPORTS} from '../services/recovery-report-model.mjs';
 import {nextClaimStatuses,ADJUSTMENT_REASONS,ASSET_CATEGORIES} from '../services/recovery-workflow-contract.mjs';
 import {normalizeSku} from '../services/part-model.mjs';
@@ -23,7 +25,7 @@ const table=(rows,cols)=>{const wrap=$('div',undefined,'tablewrap'),t=$('table')
 const num=(v,label,min=0,max=1e6)=>{if(!/^\d+$/.test(v))throw Error(label+' must be a whole number');const n=Number(v);if(!Number.isSafeInteger(n)||n<min||n>max)throw Error(label+' outside allowed range');return n};
 const todayISO=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const download=(name,text,type='text/csv;charset=utf-8')=>{const a=$('a'),url=URL.createObjectURL(new Blob([text],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
-const navItems=[['dashboard','Dashboard'],['masters','Part & Other Masters'],['purchase','Purchase / Inward'],['opening','Opening Stock'],['stockOut','Stock OUT'],['reports','Stock & Aging Reports'],['import','CSV Import'],['technicians','Technician'],['defective','Defective & CN'],['adjustment','Stock Adjustment'],['assets','Tools & Uniforms'],['backup','Backup & Recovery']];
+const navItems=[['dashboard','Dashboard'],['masters','Part & Other Masters'],['masterMaintenance','Master Maintenance'],['purchase','Purchase / Inward'],['opening','Opening Stock'],['stockOut','Stock OUT'],['ledger','Stock Ledger'],['reports','Stock & Aging Reports'],['import','CSV Import'],['technicians','Technician'],['defective','Defective & CN'],['adjustment','Stock Adjustment'],['assets','Tools & Uniforms'],['backup','Backup & Recovery']];
 const reportCols=[['sku','Part Code'],['name','Description'],['brand','Brand'],['category','Product Group'],['quantity','Qty'],['stockDate','Date'],['days','Days'],['ageBucket','Aging'],['fixedRatePaise','Rate',amountText],['valuePaise','Value',amountText],['reference','Reference'],['technicianId','Technician']];
 export function mountRecoveryApp(root,client){
  if(!root||!['demo','development'].includes(client?.mode)||typeof client.call!=='function')throw Error('Invalid app configuration');
@@ -44,7 +46,7 @@ export function mountRecoveryApp(root,client){
  async function go(key){
   if(busy)return;if(reviewPending&&!demo&&!confirm('Leave this reviewed entry? If a save was attempted, verify the ledger and operation ID before starting a new entry.'))return;reviewPending=false;active=key;page++;main.replaceChildren();for(const [id,b] of buttons)b.setAttribute('aria-current',id===key?'page':'false');
   try{
-   if(key==='dashboard')await dashboard(page);else if(key==='reports')await reports(page);else if(key==='masters')masters();else if(key==='purchase')purchase();else if(key==='opening')opening();else if(key==='stockOut')stockOut();else if(key==='import')csvImport();else if(key==='technicians')technicians();else if(key==='defective')defective();else if(key==='adjustment')adjustment();else if(key==='assets')assets();else if(key==='backup')backup();else pending(key);
+   if(key==='dashboard')await dashboard(page);else if(key==='reports')await reports(page);else if(key==='masters')masters();else if(key==='masterMaintenance')masterMaintenance();else if(key==='ledger')ledger();else if(key==='purchase')purchase();else if(key==='opening')opening();else if(key==='stockOut')stockOut();else if(key==='import')csvImport();else if(key==='technicians')technicians();else if(key==='defective')defective();else if(key==='adjustment')adjustment();else if(key==='assets')assets();else if(key==='backup')backup();else pending(key);
   }catch(e){main.append($('p',e.message,'error'));}
  }
  function pending(key){title(navItems.find(([k])=>k===key)[1],'Further workflow integration');const p=panel('Interface pending','The server model exists; this screen is not enabled in this increment.');p.classList.add('pending');main.append(p);}
@@ -113,7 +115,7 @@ export function mountRecoveryApp(root,client){
   form.addEventListener('submit',e=>{e.preventDefault();if(!reviewBtn.disabled)reviewBtn.click()});
  }
  function masters(){
-  title('Part & Other Masters','Create new records. Existing master edit and deactivation remain pending.');
+  title('Part & Other Masters','Create new records. Use Master Maintenance to edit or deactivate an existing master.');
   const p=panel('New master'),kind=field('Master type','kind','select',{values:[['masters','Part Master'],['suppliers','Supplier Master'],['technicians','Technician Master']]});
   p.append(kind.l);const body=$('div');p.append(body);main.append(p);
   function render(){
@@ -316,6 +318,44 @@ export function mountRecoveryApp(root,client){
   buttons.push(refresh,pause,exp,verify,resume);file.i.addEventListener('change',sync);p.append(stateText,refresh,pause,exp,file.l,verify,last,resume);
   if(demo)p.append($('p','Demo mode: backup actions disabled; no database or files are changed.','notice'));
   readState().catch(e=>{state=null;sync();message(status,e.message,'error');});sync();
+ }
+
+ function masterMaintenance(){
+  title('Master Maintenance','Edit existing master fields with mandatory reason and revision. Codes are immutable. No deletion.');
+  const p=panel('Find master'),kind=field('Master type','kind','select',{values:[['masters','Part Master'],['suppliers','Supplier Master'],['technicians','Technician Master']]}),q=field('Search code / name / brand','search','text',{required:false}),out=$('div'),detail=$('div'),status=feedback(p);
+  p.append(kind.l,q.l,out,detail);main.append(p);let seq=0;
+  function clear(){if(busy)return;if(reviewPending&&!demo&&!confirm('Discard reviewed change? Verify any attempted save first.'))return false;reviewPending=false;detail.replaceChildren();return true;}
+  async function load(){if(!clear())return;const n=++seq,k=kind.i.value;out.replaceChildren($('p','Loading…'));try{
+   const {rows}=await client.call('masterDirectory',{kind:k,search:q.i.value.trim()});if(n!==seq)return;
+   const sel=chooseRows(out,'Existing master','masterKey',rows,k==='masters'?'sku':'id',r=>(r.sku??r.id)+' · '+r.name+' · '+(r.active?'Active':'Inactive'));
+   const selectBtn=button('Edit selected master',()=>{if(!clear())return;try{edit(k,sel.get());}catch(e){message(status,e.message,'error');}},'primary');
+   out.append($('p',rows.length+' matching masters'),selectBtn);message(status,'');
+  }catch(e){if(n===seq){out.replaceChildren();message(status,e.message,'error');}}}
+  kind.i.addEventListener('change',()=>{seq++;out.replaceChildren();if(!reviewPending)detail.replaceChildren();message(status,'Search to load selected master type.');});
+  p.append(button('Search masters',load,'primary'));
+  function edit(k,r){
+   const f=workflowForm(detail,'Edit '+(r.sku??r.id),'Revision '+r.revision+' · Historical transactions retain their original rates.');
+   const tf=(label,key)=>[label,key,'text',{value:r[key]??''}],opt=(label,key)=>[label,key,'text',{value:r[key]??'',required:false}],nf=(label,key)=>[label,key,'number',{min:0,value:r[key]}];
+   const defs=k==='masters'?[['Part Code','sku','text',{value:r.sku,readOnly:true}],tf('Brand','brand'),tf('Part Description','name'),['Product Group','category','select',{values:PRODUCT_GROUPS,value:r.category}],opt('Rack / Bin','location'),nf('Minimum Stock','minStock'),nf('Maximum Stock','maxStock'),nf('Reorder Level','reorderLevel'),['Fixed Rate (₹)','rate','text',{value:String(Math.floor(r.fixedRatePaise/100))+'.'+String(r.fixedRatePaise%100).padStart(2,'0')}]]:[['Master ID','id','text',{value:r.id,readOnly:true}],tf('Name','name'),opt('Phone','phone'),...(k==='suppliers'?[opt('Address','address')]:[])];
+   const i=formBuilder(f,[...defs,['State','active','select',{values:[['true','Active'],['false','Inactive']],value:String(r.active)}],textField('Change reason','reason')]);
+   review(f,'masterUpdate',()=>{const {active,reason,rate,...record}=values(i);if(k==='masters'){record.minStock=num(record.minStock,'Minimum');record.maxStock=num(record.maxStock,'Maximum');record.reorderLevel=num(record.reorderLevel,'Reorder');record.fixedRatePaise=rupeesToPaise(rate);validateRecoveryPart(record);}return {kind:k,key:r.sku??r.id,expectedRevision:r.revision,active:active==='true',reason,record};},f,[kind.i,q.i,...out.querySelectorAll('button,select')]);
+   f.addEventListener('saved',()=>{for(const el of f.querySelectorAll('input,select,button'))el.disabled=true;f.append($('p','Refresh master search before another change.','notice'));});
+   const audit=$('div');detail.append(button('View audit history',async()=>{try{const {rows}=await client.call('masterAudit',{kind:k,key:r.sku??r.id});audit.replaceChildren(table(rows,[['revision','Revision'],['action','Action'],['reason','Reason'],['actor','Admin'],['operationId','Operation']]),...rows.filter(x=>x.before&&x.after).map(r=>$('pre',JSON.stringify({revision:r.revision,before:r.before,after:r.after},null,2),'review')));}catch(e){audit.replaceChildren($('p',e.message,'error'));}}),audit);
+  }
+  load();
+ }
+ function ledger(){
+  title('Stock Ledger & Purchase History','Business-date view, not posting order. Values use posted historical rates; current description/brand/group are labelled separately.');
+  const p=panel('Search transactions'),f=$('div',undefined,'toolbar'),out=$('div'),status=feedback(p);main.append(p);p.append(f,out);
+  const defs=[['Search code / reference','search','text',{required:false}],['Movement type','type','select',{required:false,values:[['','All movements'],...LEDGER_TYPES]}],['From','from','date',{required:false}],['To','to','date',{required:false}],['Brand','brand','text',{required:false}],['Product group','category','select',{required:false,values:[['','All groups'],...PRODUCT_GROUPS]}],['Technician ID','technicianId','text',{required:false}],['Supplier ID','supplierId','text',{required:false}]];
+  const inputs={};for(const [label,name,type,opts] of defs){const x=field(label,name,type,opts);f.append(x.l);inputs[name]=x.i;}let rev=0,applied=null,loaded=[];
+  const exp=button('Export ledger CSV',()=>{if(!applied||!loaded.length)return;download('SSE-'+(demo?'demo-':'dev-')+'ledger.csv',recoveryReportCSV(loaded));});exp.disabled=true;
+  async function refresh(){const seq=++rev;applied=null;exp.disabled=true;out.replaceChildren();message(status,'Loading…');try{const filters=values(inputs),r=await client.call('ledgerReport',{filters});if(seq!==rev)return;loaded=r.rows;applied=filters;exp.disabled=!loaded.length;
+    message(status,loaded.length+' matching transactions. Export uses these exact loaded rows.');
+    out.replaceChildren(table(loaded,[['businessDate','Date'],['type','Movement'],['sku','Part Code'],['currentDescription','Current description'],['currentBrand','Current brand'],['currentGroup','Current group'],['reference','Reference'],['invoiceDate','Invoice date'],['supplierId','Supplier'],['technicianId','Technician'],['disposition','Disposition'],['quantity','Movement qty'],['storeIn','Store IN'],['storeOut','Store OUT'],['beforeQty','Before'],['afterQty','After'],['knownValuePaise','Historical known value',amountText],['unknownRateQty','Unknown-rate qty'],['reason','Reason'],['remarks','Remarks'],['actor','Admin'],['operationId','Operation ID']]));
+  }catch(e){if(seq===rev)message(status,e.message,'error');}}
+  for(const i of Object.values(inputs))i.addEventListener('input',()=>{rev++;applied=null;loaded=[];exp.disabled=true;out.replaceChildren();message(status,'Apply filters to refresh.');});
+  f.append(button('Apply filters',refresh,'primary'),exp);refresh();
  }
 
  go('dashboard');

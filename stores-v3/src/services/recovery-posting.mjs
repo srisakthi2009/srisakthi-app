@@ -612,7 +612,7 @@ export async function postRecoveryMasterCreate(store,actor,input){
    const uid=await assertRecoveryAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
    if(await tx.get(path(c.kind,c.id)))fail('Master already exists; no overwrite');
    const stamp=store.timestamp(),result={kind:c.kind,id:c.id};
-   tx.create(path(c.kind,c.id),{...c.record,createdAt:stamp,actor:uid});
+   tx.create(path(c.kind,c.id),{...c.record,revision:0,createdAt:stamp,actor:uid});
    tx.create(path('masterEvents','M_'+key(c.operationId)),{...result,action:'create',actor:uid,operationId:c.operationId,createdAt:stamp});
    recordOperation(tx,c,uid,result,stamp);
    return {...result,replayed:false};
@@ -620,4 +620,51 @@ export async function postRecoveryMasterCreate(store,actor,input){
 }
 export async function verifyRecoveryImportAdmin(store,actor){
  assertStore(store);return store.runTransaction(tx=>assertRecoveryAdmin(tx,actor));
+}
+
+// Revisioned master maintenance. No physical deletes; immutable identity, historical
+// receipt/batch valuation, existing custody and append-only audit are preserved.
+export function masterView(kind,id,record){
+ if(!record||typeof record.active!=='boolean')fail('Invalid master state');
+ const c=masterCreateCommand({operationId:'VIEW',kind,record});
+ if(c.id!==id)fail('Master identity mismatch');
+ return {...c.record,active:record.active,revision:safeInt(record.revision??0,'master revision')};
+}
+export async function postRecoveryMasterUpdate(store,actor,input){
+ assertStore(store);
+ const {kind,record}=input;
+ if(!record||typeof record!=='object'||Array.isArray(record)||typeof input.active!=='boolean')fail('Master record and active flag required');
+ const keys=kind==='masters'?['sku','name','brand','category','location','minStock','maxStock','reorderLevel','fixedRatePaise']:kind==='suppliers'?['id','name','phone','address']:kind==='technicians'?['id','name','phone']:[];
+ if(!keys.length||Object.keys(record).some(k=>!keys.includes(k)))fail('Unexpected master fields');
+ const base=masterCreateCommand({operationId:input.operationId,kind,record});
+ const target=kind==='masters'?partDocumentId(input.key):identifier(input.key,'master ID');
+ if(base.id!==target)fail('Master identity cannot change');
+ const c={type:'masterUpdate',operationId:base.operationId,kind,id:target,expectedRevision:safeInt(input.expectedRevision,'expected master revision'),reason:field(input.reason,'change reason',500),record:{...base.record,active:input.active}};
+ return store.runTransaction(async tx=>{
+  const uid=await assertRecoveryAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+  const row=await tx.get(path(kind,target));if(!row)fail('Master not found');
+  const before=masterView(kind,target,row);if(before.revision!==c.expectedRevision)fail('Stale master revision; refresh');
+  const revision=safeInt(before.revision+1,'new revision'),after={...c.record,revision};
+  if(JSON.stringify({...before,revision})===JSON.stringify(after))fail('No master change');
+  async function has(kind,predicate){
+   const rows=await tx.scan(kind,10001);if(!Array.isArray(rows)||rows.length>10000)fail('Custody check exceeds safe limit; do not deactivate');
+   return rows.some(({data})=>predicate(data));
+  }
+  if(before.active&&!after.active){
+   if(kind==='masters'){
+    const balance=await tx.get(path('balances',target)),batches=await tx.activeBatches(target,MAX_FIFO_BATCHES+1);
+    if(batches.length||balance&&balanceFor(balance,before.sku).quantity!==0)fail('Part still has store stock');
+    if(await has('technicianOutstanding',r=>r.partId===target&&r.quantity!==0))fail('Part still with technician');
+    if(await has('defectiveClaims',r=>r.partId===target&&(r.status!=='Closed'||r.physicalLocation==='store')))fail('Part has unresolved or in-store defective stock');
+   }else if(kind==='technicians'){
+    if(await has('technicianOutstanding',r=>r.technicianId===target&&r.quantity!==0))fail('Technician has outstanding parts');
+    if(await has('assetAssignments',r=>r.technicianId===target&&r.outstandingQty!==0))fail('Technician has outstanding assets');
+    if(await has('defectiveClaims',r=>r.technicianId===target&&r.status!=='Closed'))fail('Technician has unresolved defective claims');
+   }
+  }
+  const stamp=store.timestamp(),result={kind,id:target,revision,active:after.active};
+  tx.update(path(kind,target),{...after,updatedAt:stamp,updatedBy:uid});
+  tx.create(path('masterEvents','M_'+key(c.operationId)),{kind,id:target,action:'update',before,after,reason:c.reason,revision,actor:uid,operationId:c.operationId,createdAt:stamp});
+  recordOperation(tx,c,uid,result,stamp);return {...result,replayed:false};
+ });
 }

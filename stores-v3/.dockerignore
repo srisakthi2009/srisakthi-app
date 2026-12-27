@@ -1,0 +1,12 @@
+**
+!package.json
+!recovery-local.html
+!src/
+!src/server/
+!src/server/*.mjs
+!src/services/
+!src/services/*.mjs
+!src/ui/
+!src/ui/*.mjs
+!src/ui/*.css
+!Dockerfile.recovery-dev

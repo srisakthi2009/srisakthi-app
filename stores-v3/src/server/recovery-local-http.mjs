@@ -1,8 +1,9 @@
-// Localhost-only static/API boundary. Explicit browser file allowlist.
+// Explicit localhost or managed Cloud Run HTTPS static/API boundary. Explicit browser file allowlist.
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {Readable} from 'node:stream';
+import {recoveryCloudOrigin} from './recovery-host-config.mjs';
 import {createRecoveryHttpHandler} from '../services/recovery-server.mjs';
 const FILES=new Set([
  'recovery-local.html','src/ui/recovery-app.css','src/ui/recovery-app.mjs','src/ui/recovery-client.mjs','src/ui/recovery-auth-session.mjs','src/ui/recovery-auth-entry.mjs',
@@ -11,13 +12,22 @@ const FILES=new Set([
 const root=new URL('../../',import.meta.url);
 export function createRecoveryLocalHttp({config,server,port=8787}){
  if(!Number.isInteger(port)||port<1024||port>65535||!config?.web||config.projectId!==(config.emulator===true?'demo-stores-v3':'srisakthi-stores-dev')||config.web.projectId!==config.projectId)throw Error('Invalid local host configuration');
- const host='127.0.0.1:'+port,origin='http://'+host,api=createRecoveryHttpHandler(server);
- const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',
+ const cloud=config.cloud===true;
+ // The platform terminates HTTPS. Never enable this mode on a raw public listener.
+ let origin='http://127.0.0.1:'+port;
+ if(cloud){
+  if(config.emulator||config.port!==port||config.origin!==config.web.hostedOrigin)throw Error('Invalid hosted DEV configuration');
+  const parsed=new URL(config.origin),region=parsed.hostname.split('.')[1];
+  if(config.origin!==recoveryCloudOrigin(region))throw Error('Unapproved hosted DEV origin');
+  origin=config.origin;
+ }
+ const host=new URL(origin).host,api=createRecoveryHttpHandler(server);
+ const headers={...(cloud?{'Strict-Transport-Security':'max-age=31536000'}:{}),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',
   'Content-Security-Policy':"default-src 'none'; script-src 'self' https://www.gstatic.com; style-src 'self'; img-src 'self' data:; connect-src 'self' https://www.gstatic.com "+(config.emulator?'http://127.0.0.1:9099':'https://identitytoolkit.googleapis.com https://securetoken.googleapis.com')+"; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
  const send=(res,status,body,type='text/plain; charset=utf-8')=>{res.writeHead(status,{...headers,'Content-Type':type});res.end(body);};
  return createServer(async(req,res)=>{
   try{
-   if(req.headers.host!==host||req.headers.origin&&req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site')return send(res,403,'Local origin required');
+   if(req.headers.host!==host||(cloud&&req.headers['x-forwarded-proto']!=='https')||req.headers.origin&&req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site')return send(res,403,'Approved origin required');
    const url=new URL(req.url,origin);
    if(url.origin!==origin||url.search||url.hash)return send(res,404,'Not found');
    if(url.pathname==='/api/stores-recovery'){
@@ -32,6 +42,6 @@ export function createRecoveryLocalHttp({config,server,port=8787}){
    if(!FILES.has(path))return send(res,404,'Not found');
    const data=await readFile(fileURLToPath(new URL(path,root)));
    return send(res,200,data,path.endsWith('.html')?'text/html; charset=utf-8':path.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8');
-  }catch{return send(res,500,'Local Stores request failed');}
+  }catch{return send(res,500,'Stores request failed');}
  });
 }

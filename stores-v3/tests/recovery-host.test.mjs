@@ -42,3 +42,34 @@ test('emulator client refuses production and clears unauthorized session',async(
  const c=createRecoveryClient({projectId:'demo-stores-v3',emulatorOnly:true,tokenProvider:()=> 'x',onUnauthorized:()=>{cleared++;},fetchImpl:async()=>new Response(JSON.stringify({ok:false}),{status:403})});
  await assert.rejects(c.call('sessionCheck'),/Session ended|session ended/);assert.equal(cleared,1);
 });
+
+const cloudOrigin='https://sse-stores-recovery-dev-972537613112.asia-south1.run.app';
+const cloudEnv={STORES_DEV_WEB_CONFIG_JSON:JSON.stringify({projectId:'srisakthi-stores-dev',authDomain:'srisakthi-stores-dev.firebaseapp.com',apiKey:'AIza'+'A'.repeat(35),appId:'1:972537613112:web:0af19630ff5fbd12d2cfcd'}),STORES_CLOUD_DEV_ENABLED:'YES',K_SERVICE:'sse-stores-recovery-dev',K_REVISION:'sse-stores-recovery-dev-00001-test',STORES_CLOUD_REGION:'asia-south1',STORES_CLOUD_ORIGIN:cloudOrigin,PORT:'18788'};
+test('managed hosted mode requires exact DEV identity, HTTPS origin, explicit enabling and keyless runtime',()=>{
+ const cfg=recoveryHostConfig(cloudEnv,'cloud-dev');
+ assert.equal(cfg.origin,cloudOrigin);assert.equal(cfg.web.hostedOrigin,cloudOrigin);assert.equal(cfg.cloud,true);
+ for(const bad of [{STORES_CLOUD_DEV_ENABLED:'NO'},{K_SERVICE:'production'},{K_REVISION:'unknown'},{GOOGLE_APPLICATION_CREDENTIALS:'credentials.json'},{STORES_CLOUD_ORIGIN:'https://evil.run.app'},{STORES_CLOUD_REGION:'evil.example'},{PORT:'0'},{GOOGLE_CLOUD_PROJECT:'srisakthi-stores-prod'},{FIRESTORE_EMULATOR_HOST:'127.0.0.1:8080'}])assert.throws(()=>recoveryHostConfig({...cloudEnv,...bad},'cloud-dev'));
+ assert.equal(recoveryHostConfig(cloudEnv,'live-dev').cloud,undefined);
+});
+test('hosted boundary rejects wrong host, TLS proxy, origin, cross-site, anonymous and non-admin calls',async()=>{
+ const config=recoveryHostConfig(cloudEnv,'cloud-dev'),port=config.port;
+ const server=createRecoveryLocalHttp({config,port,server:{async dispatch({authorization}){if(authorization==='Bearer nonadmin')throw Error('Active admin required');if(authorization!=='Bearer admin-test')throw Error('Authentication failed');return {role:'admin'};}}});
+ server.listen(port,'127.0.0.1');await once(server,'listening');
+ const endpoint='http://127.0.0.1:'+port,host=new URL(cloudOrigin).host;
+ const {request}=await import('node:http');
+ const send=(path,headers={},method='GET')=>new Promise((resolve,reject)=>{
+  const body=method==='POST'?JSON.stringify({action:'sessionCheck',input:{}}):null;
+  const req=request(endpoint+path,{method,headers:{Host:host,'X-Forwarded-Proto':'https',...(body?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body)}:{}),...headers}},res=>{let data='';res.on('data',c=>data+=c);res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,data}));});
+  req.on('error',reject);req.end(body);
+ });
+ try{
+  const page=await send('/');assert.equal(page.status,200);assert.match(page.headers['strict-transport-security'],/max-age=/);
+  assert.equal(JSON.parse((await send('/api/stores-recovery/config')).data).hostedOrigin,cloudOrigin);
+  for(const headers of [{Host:'localhost'},{'X-Forwarded-Proto':'http'},{Origin:'https://evil.example'},{'Sec-Fetch-Site':'cross-site'}])assert.equal((await send('/',headers)).status,403);
+  assert.equal((await send('/src/server/recovery-local-start.mjs')).status,404);
+  assert.equal((await send('/api/stores-recovery',{},'POST')).status,403);
+  assert.equal((await send('/api/stores-recovery',{Origin:cloudOrigin},'POST')).status,401);
+  assert.equal((await send('/api/stores-recovery',{Origin:cloudOrigin,Authorization:'Bearer nonadmin'},'POST')).status,403);
+  const ok=await send('/api/stores-recovery',{Origin:cloudOrigin,Authorization:'Bearer admin-test'},'POST');assert.equal(ok.status,200);assert.equal(JSON.parse(ok.data).result.role,'admin');
+ }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});

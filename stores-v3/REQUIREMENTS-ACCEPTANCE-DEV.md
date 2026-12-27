@@ -1,7 +1,7 @@
-# Stores V3 R01–R48 acceptance tracking — Phase 10A
+# Stores V3 R01–R48 acceptance tracking — Phase 10B
 27 December 2026 IST. Owner-approved final baseline in the requirements recovery record, including later controlling decisions (R38/39/41/46). This is a **development evidence register**, not a signed acceptance or a release percentage. Each candidate still needs actual DEV end-to-end, emulator/SDK, permission and Android acceptance before final release.
 
-Key: **Candidate** = implementation and relevant local/model or synthetic UI evidence available; **Partial** = known remaining scope; **Deferred** = intentionally out of admin-only/Stores-only scope. Test evidence names describe test families, not independently certified tests. Phase 9C3 GitHub workflow passed; Phase 10A localhost boundary unit tests passed, actual SDK emulator and mocked login browser CI pending at checkpoint. No live writes/deployment/production changes.
+Key: **Candidate** = implementation and relevant local/model or synthetic UI evidence available; **Partial** = known remaining scope; **Deferred** = intentionally out of admin-only/Stores-only scope. Test evidence names describe test families, not independently certified tests. Phase 10A browser job passed; 29 original rules checks passed, new SDK emulator failed at CLI configuration before running test. Phase 10B corrects the demo-only guard, adds SDK restore rehearsal, 230 selected local tests pass; new CI pending. No live writes/deployment/production changes.
 
 | ID | Requirement / controlling owner decision | Status | Existing development evidence and remaining work |
 |---|---|---|---|
@@ -51,7 +51,7 @@ Key: **Candidate** = implementation and relevant local/model or synthetic UI evi
 | R44 | Tools and uniforms | Partial | separate asset workflows and statement, asset register, outstanding and activity CSV/XLSX; actual DEV acceptance pending. |
 | R45 | Excel/CSV import/export | Partial | five Excel/CSV import types, text templates, preview/confirm, stock/ledger/asset exports, input limits; audit, claims, master and adjustment history exports added; legacy .xls omitted; login audit and real Excel/DEV acceptance pending. |
 | R46 | Admin only | Partial | server auth+authorization and deny-client rules, no direct writes; local same-origin admin session and unauthorized tests added; emulator CI and actual DEV login/endpoint acceptance pending. |
-| R47 | Daily manual backup and verified restore | Partial | pause, export, saved checksum verification, resume and session due state; independent copy, persistent reminder, actual isolated Firestore restore and verified recovery pending. |
+| R47 | Daily manual backup and verified restore | Partial | pause, export, saved checksum verification, resume and session due state; isolated demo named-database atomic create-only restore rehearsal and exact checksum/FIFO comparison added; SDK CI pending. Independent copy, persistent reminder, live recovery procedure and owner verification pending. |
 | R48 | Desktop/mobile design and complete testing | Partial | navy/gold demo, responsive Chromium tests, R01–R48 tracking; local admin login candidate, approved logo, Android, live DEV, complete requirement acceptance and release approval pending. |
 
 Evidence locations: `src/services/recovery-posting.mjs`, `recovery-server.mjs`, `recovery-ledger-model.mjs`, `recovery-backup-model.mjs`, `recovery-stock-model.mjs`, `recovery-report-model.mjs`, `recovery-import-model.mjs`, `recovery-asset-report.mjs`; `src/ui/recovery-app.mjs`; `tests/recovery-posting.test.mjs`, `recovery-stock-model.test.mjs`, `recovery-report-model.test.mjs`, `recovery-app-browser.cjs`; `REQUIREMENTS-RECOVERY-DEV.md`. All live deployment, migration and production approvals remain open.

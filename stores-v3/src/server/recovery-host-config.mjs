@@ -7,8 +7,13 @@ export function recoveryHostConfig(env,mode){
  if(!['emulator','live-dev'].includes(mode))fail('Choose explicit --emulator or --live-dev');
  const emulator=mode==='emulator',projectId=emulator?EMULATOR_PROJECT:DEV_PROJECT;
  for(const k of ['GCLOUD_PROJECT','GOOGLE_CLOUD_PROJECT','GCP_PROJECT'])if(env[k]&&env[k]!==projectId)fail('Conflicting environment project');
- // FIREBASE_CONFIG can override app options; require explicit config only.
- if(env.FIREBASE_CONFIG)fail('Remove FIREBASE_CONFIG for this local host');
+ // Firebase CLI supplies FIREBASE_CONFIG during emulators:exec. Accept only
+ // a JSON config claiming the exact isolated demo project; never use its fields.
+ if(env.FIREBASE_CONFIG){
+  if(!emulator)fail('Remove FIREBASE_CONFIG for live development');
+  let cli;try{cli=JSON.parse(env.FIREBASE_CONFIG);}catch{fail('Invalid emulator FIREBASE_CONFIG');}
+  if(!cli||typeof cli!=='object'||Array.isArray(cli)||cli.projectId!==EMULATOR_PROJECT)fail('Non-demo FIREBASE_CONFIG refused');
+ }
  if(emulator){
   if(!loopbackService(env.FIREBASE_AUTH_EMULATOR_HOST,9099)||!loopbackService(env.FIRESTORE_EMULATOR_HOST,8080))fail('Both loopback Auth and Firestore emulators required');
   if(env.GOOGLE_APPLICATION_CREDENTIALS)fail('Remove live credentials before emulator use');

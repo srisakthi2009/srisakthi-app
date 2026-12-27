@@ -6,6 +6,7 @@ try{
  const mode=process.argv[2]?.replace(/^--/,'');
  if(process.argv.length!==3)throw Error('Use --emulator or --live-dev only');
  const config=recoveryHostConfig(process.env,mode);
+ if(config.emulator)delete process.env.FIREBASE_CONFIG;
  const {initializeApp,applicationDefault}=await import('firebase-admin/app');
  const {getAuth}=await import('firebase-admin/auth');
  const {getFirestore,FieldValue,Timestamp}=await import('firebase-admin/firestore');

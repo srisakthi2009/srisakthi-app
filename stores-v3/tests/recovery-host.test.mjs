@@ -7,6 +7,8 @@ import {createRecoveryClient} from '../src/ui/recovery-client.mjs';
 const env={FIREBASE_AUTH_EMULATOR_HOST:'127.0.0.1:9099',FIRESTORE_EMULATOR_HOST:'127.0.0.1:8080'};
 test('explicit demo emulator refuses external hosts, live credentials and conflicting project',()=>{
  assert.equal(recoveryHostConfig(env,'emulator').projectId,'demo-stores-v3');
+ assert.equal(recoveryHostConfig({...env,FIREBASE_CONFIG:JSON.stringify({projectId:'demo-stores-v3',storageBucket:'ignored'})},'emulator').projectId,'demo-stores-v3');
+ assert.throws(()=>recoveryHostConfig({...env,FIREBASE_CONFIG:JSON.stringify({projectId:'srisakthi-stores-prod'})},'emulator'));
  for(const e of [{}, {...env,FIRESTORE_EMULATOR_HOST:'external:8080'}, {...env,GOOGLE_APPLICATION_CREDENTIALS:'secret.json'}, {...env,GCLOUD_PROJECT:'srisakthi-stores-prod'}, {...env,FIREBASE_CONFIG:'{}'}])assert.throws(()=>recoveryHostConfig(e,'emulator'));
  assert.throws(()=>recoveryHostConfig(env));assert.throws(()=>recoveryHostConfig(env,'production'));
 });

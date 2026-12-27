@@ -29,3 +29,5 @@ import './recovery-posting.test.mjs';
 import './recovery-report-model.test.mjs';
 
 import './recovery-host.test.mjs';
+
+import './recovery-restore.test.mjs';

@@ -1,3 +1,4 @@
+import {encodeValue} from '../server/recovery-snapshot-codec.mjs';
 import {buildOperationAudit,filterOperationAudit,buildClaimTimeline,recoveryAuditTimestamp} from './recovery-audit-model.mjs';
 // Development-only trusted server integration candidate. NOT a browser module.
 // Factory inputs are deployment configuration, never request body values.
@@ -53,19 +54,6 @@ function fromRecords(records){
    const key=identity[kind];if(key&&own(data,key)&&data[key]!==id)fail('Document identity mismatch');
    return {...data,...(key?{[key]:id}:{})};
  })]));
-}
-// Preserve SDK Timestamp seconds+nanos without converting to milliseconds.
-// Reserved tag rejected in ordinary maps to avoid ambiguity on restore.
-function encodeValue(v,Timestamp,depth=0){
- if(depth>24)fail('Snapshot nesting limit');
- if(v instanceof Timestamp){
-  if(!Number.isSafeInteger(v.seconds)||!Number.isInteger(v.nanoseconds)||v.nanoseconds<0||v.nanoseconds>=1e9)fail('Invalid timestamp');
-  return {$sseTimestamp:[v.seconds,v.nanoseconds]};
- }
- if(v===null||typeof v==='string'||typeof v==='boolean'||Number.isSafeInteger(v))return v;
- if(Array.isArray(v))return v.map(x=>encodeValue(x,Timestamp,depth+1));
- if(!plain(v)||own(v,'$sseTimestamp')||Object.keys(v).some(k=>['__proto__','constructor','prototype'].includes(k)))fail('Unsupported snapshot value');
- return Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encodeValue(x,Timestamp,depth+1)]));
 }
 function safeInput(action,input){
  if(!plain(input))fail('Invalid request payload');

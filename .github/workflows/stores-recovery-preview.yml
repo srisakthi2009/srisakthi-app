@@ -46,6 +46,8 @@ jobs:
         run: npm install --ignore-scripts --no-audit --no-fund
       - name: Create isolated Android wrapper
         run: npm run prepare:android
+      - name: Set up Android command-line tools
+        uses: android-actions/setup-android@v3
       - name: Android SDK and debug build
         run: |
           sdkmanager "platforms;android-35" "build-tools;35.0.0"

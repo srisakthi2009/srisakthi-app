@@ -1,0 +1,37 @@
+// Localhost-only static/API boundary. Explicit browser file allowlist.
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {Readable} from 'node:stream';
+import {createRecoveryHttpHandler} from '../services/recovery-server.mjs';
+const FILES=new Set([
+ 'recovery-local.html','src/ui/recovery-app.css','src/ui/recovery-app.mjs','src/ui/recovery-client.mjs','src/ui/recovery-auth-session.mjs','src/ui/recovery-auth-entry.mjs',
+ 'src/services/recovery-audit-model.mjs','src/services/recovery-workflow-contract.mjs','src/services/recovery-xlsx.mjs','src/services/part-import-model.mjs','src/services/part-model.mjs','src/services/recovery-stock-model.mjs','src/services/recovery-ledger-model.mjs','src/services/recovery-report-model.mjs','src/services/recovery-report-demo.mjs','src/services/recovery-asset-report.mjs'
+]);
+const root=new URL('../../',import.meta.url);
+export function createRecoveryLocalHttp({config,server,port=8787}){
+ if(!Number.isInteger(port)||port<1024||port>65535||!config?.web||config.projectId!==(config.emulator===true?'demo-stores-v3':'srisakthi-stores-dev')||config.web.projectId!==config.projectId)throw Error('Invalid local host configuration');
+ const host='127.0.0.1:'+port,origin='http://'+host,api=createRecoveryHttpHandler(server);
+ const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',
+  'Content-Security-Policy':"default-src 'none'; script-src 'self' https://www.gstatic.com; style-src 'self'; img-src 'self' data:; connect-src 'self' https://www.gstatic.com "+(config.emulator?'http://127.0.0.1:9099':'https://identitytoolkit.googleapis.com https://securetoken.googleapis.com')+"; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
+ const send=(res,status,body,type='text/plain; charset=utf-8')=>{res.writeHead(status,{...headers,'Content-Type':type});res.end(body);};
+ return createServer(async(req,res)=>{
+  try{
+   if(req.headers.host!==host||req.headers.origin&&req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site')return send(res,403,'Local origin required');
+   const url=new URL(req.url,origin);
+   if(url.origin!==origin||url.search||url.hash)return send(res,404,'Not found');
+   if(url.pathname==='/api/stores-recovery'){
+    if(req.method!=='POST'||req.headers.origin!==origin)return send(res,403,'Same-origin POST required');
+    const request=new Request(origin+url.pathname,{method:'POST',headers:req.headers,body:Readable.toWeb(req),duplex:'half'});
+    const response=await api(request);
+    res.writeHead(response.status,{...Object.fromEntries(response.headers),...headers});return res.end(Buffer.from(await response.arrayBuffer()));
+   }
+   if(req.method!=='GET')return send(res,405,'GET required');
+   if(url.pathname==='/api/stores-recovery/config')return send(res,200,JSON.stringify(config.web),'application/json; charset=utf-8');
+   const path=url.pathname==='/'?'recovery-local.html':url.pathname.slice(1);
+   if(!FILES.has(path))return send(res,404,'Not found');
+   const data=await readFile(fileURLToPath(new URL(path,root)));
+   return send(res,200,data,path.endsWith('.html')?'text/html; charset=utf-8':path.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8');
+  }catch{return send(res,500,'Local Stores request failed');}
+ });
+}

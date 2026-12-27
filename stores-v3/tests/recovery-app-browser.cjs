@@ -19,7 +19,7 @@ module.exports=async browser=>{
  files.set(sheetPath,Buffer.from(original.replace('<v>2</v>','<f>1+1</f><v>2</v>')));
  const formula=compressedZip(files,crc32);
 
- const allowed=new Set(['/recovery-app-dev.html','/src/ui/recovery-app.css','/src/ui/recovery-app.mjs','/src/ui/recovery-client.mjs','/src/services/recovery-report-model.mjs','/src/services/recovery-report-demo.mjs','/src/services/part-model.mjs','/src/services/recovery-stock-model.mjs','/src/services/recovery-workflow-contract.mjs','/src/services/recovery-asset-report.mjs','/src/services/recovery-ledger-model.mjs','/src/services/recovery-xlsx.mjs','/src/services/part-import-model.mjs','/src/services/recovery-audit-model.mjs']);
+ const allowed=new Set(['/recovery-app-dev.html','/src/ui/recovery-app.css','/src/ui/recovery-app.mjs','/src/ui/recovery-client.mjs','/src/ui/recovery-auth-session.mjs','/src/services/recovery-report-model.mjs','/src/services/recovery-report-demo.mjs','/src/services/part-model.mjs','/src/services/recovery-stock-model.mjs','/src/services/recovery-workflow-contract.mjs','/src/services/recovery-asset-report.mjs','/src/services/recovery-ledger-model.mjs','/src/services/recovery-xlsx.mjs','/src/services/part-import-model.mjs','/src/services/recovery-audit-model.mjs']);
  const server=http.createServer(async(req,res)=>{
   if(!allowed.has(req.url)){res.writeHead(404);return res.end();}
   try{const data=await fs.readFile(path.join(root,req.url.slice(1)));res.writeHead(200,{'Content-Type':req.url.endsWith('.html')?'text/html; charset=utf-8':req.url.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8'});res.end(data);}catch{res.writeHead(500);res.end();}
@@ -96,5 +96,26 @@ module.exports=async browser=>{
    await p.getByRole('button',{name:'Confirm import'}).click();await p.getByText(/Import status: completed/).waitFor();assert.deepEqual((await p.evaluate(()=>window.importExecution)).source,source);
    const calls=await p.evaluate(()=>window.mockCalls);assert.equal(calls.length,2);assert.deepEqual(calls[0],calls[1]);assert.equal(calls[0].sku,'0001');console.log('PASS mocked development review and stable operation retry');
   }finally{await p.close();}
+  const login=await browser.newPage({viewport:{width:390,height:844}});
+  try{
+   await login.goto(origin+'/recovery-app-dev.html');await login.evaluate(async()=>{
+    const {mountRecoverySession}=await import('/src/ui/recovery-auth-session.mjs');
+    const auth={currentUser:null};window.signoutCount=0;
+    mountRecoverySession(document.querySelector('#app'),{auth,projectId:'demo-stores-v3',emulatorOnly:true,
+     signIn:async(a,email,password)=>{if(password!=='demo-only')throw Error('Wrong password');a.currentUser={uid:email.startsWith('denied')?'denied':'admin',getIdToken:async()=> 'demo-token'};return {user:a.currentUser};},
+     signOut:async a=>{a.currentUser=null;window.signoutCount++;},
+     fetchImpl:async(_url,req)=>{const action=JSON.parse(req.body).action;return new Response(JSON.stringify(auth.currentUser?.uid==='admin'&&action==='sessionCheck'?{ok:true,result:{uid:'admin',projectId:'demo-stores-v3',role:'admin'}}:{ok:false}),{status:auth.currentUser?.uid==='admin'&&action==='sessionCheck'?200:403});},
+     mountApp:(root,client)=>{root.textContent='Mock app mounted';const b=document.createElement('button');b.textContent='Check expired session';b.onclick=()=>client.call('dashboard').catch(()=>{});root.append(b);}
+    });
+   });
+   async function attempt(email,password){await login.locator('[name=email]').fill(email);await login.locator('[name=password]').fill(password);await login.getByRole('button',{name:'Admin sign in'}).click();}
+   await attempt('admin@example.test','wrong');await login.getByText(/Sign-in failed/).waitFor();assert.equal(await login.locator('[name=password]').inputValue(),'');
+   await attempt('denied@example.test','demo-only');await login.getByText(/Access denied or session ended/).waitFor();
+   await attempt('admin@example.test','demo-only');await login.getByText('Mock app mounted',{exact:false}).waitFor();assert.equal(await login.locator('[name=password]').count(),0);
+   await login.getByRole('button',{name:'Check expired session'}).click();await login.getByText(/Access denied or session ended/).waitFor();
+   await attempt('admin@example.test','demo-only');await login.getByRole('button',{name:'Sign out'}).waitFor();login.once('dialog',d=>d.accept());await login.getByRole('button',{name:'Sign out'}).click();await login.getByText('Signed out.',{exact:true}).waitFor();
+   assert.equal(await login.evaluate(()=>localStorage.length+sessionStorage.length),0);assert.equal(await login.evaluate(()=>window.signoutCount),4);
+   console.log('PASS mocked admin auth: denied, session invalidation, sign-out and no storage');
+  }finally{await login.close();}
  }finally{await new Promise(r=>server.close(r));}
 };

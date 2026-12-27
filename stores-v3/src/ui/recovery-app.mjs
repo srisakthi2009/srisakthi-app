@@ -36,9 +36,9 @@ export function mountRecoveryApp(root,client){
  root.replaceChildren();root.className='layout';
  const side=$('aside',undefined,'side'),brand=$('div',undefined,'brand'),brandMark=$('div','SS','monogram'),brandText=$('div');
  brandText.append($('strong','Sri Sakthi Electronics'),$('span','Stores V3'));brand.append(brandMark,brandText);side.append(brand);
- const nav=$('nav',undefined,'nav');nav.setAttribute('aria-label','Inventory modules');side.append(nav,$('div',demo?'Sample data · no connection':'Development only · admin session','side-foot'));
+ const nav=$('nav',undefined,'nav');nav.setAttribute('aria-label','Inventory modules');side.append(nav,$('div',demo?'Sample data · no connection':client.emulatorOnly?'Isolated emulator · admin session':'Development only · admin session','side-foot'));
  const workspace=$('div',undefined,'workspace'),header=$('header',undefined,'top');
- header.append($('strong','Inventory Management'),$('span',demo?'DEMO · READ ONLY':'DEVELOPMENT ONLY','status'));
+ header.append($('strong','Inventory Management'),$('span',demo?'DEMO · READ ONLY':client.emulatorOnly?'EMULATOR ONLY':'DEVELOPMENT ONLY','status'));
  const main=$('main',undefined,'main');main.id='main-panel';workspace.append(header,main);root.append(side,workspace);
  const buttons=new Map();
  for(const [key,label] of navItems){const b=button(label,()=>go(key), '');b.dataset.module=key;buttons.set(key,b);nav.append(b);}
@@ -55,7 +55,7 @@ export function mountRecoveryApp(root,client){
  function pending(key){title(navItems.find(([k])=>k===key)[1],'Further workflow integration');const p=panel('Interface pending','The server model exists; this screen is not enabled in this increment.');p.classList.add('pending');main.append(p);}
  async function dashboard(epoch){
   const h=title('Stock Dashboard','Current inventory and aging report');h.append(button('Refresh',()=>go('dashboard')));
-  main.append($('div',demo?'Preview uses synthetic sample inventory. No database connection.':'Development environment. Figures are server-calculated using historical fixed rates.','notice'));
+  main.append($('div',demo?'Preview uses synthetic sample inventory. No database connection.':client.emulatorOnly?'Isolated emulator. Test records only.':'Development environment. Figures are server-calculated using historical fixed rates.','notice'));
   data=await client.call('dashboard');if(page!==epoch)return;
   const a=data.aging,metrics=$('div',undefined,'metrics');
   const metric=(label,qty,value,note,destination)=>{const b=button('',()=>{if(destination){reportId=destination;go('reports')}},'metric');if(!destination){b.disabled=true;b.style.opacity='1';}b.append($('small',label),$('strong',qty),$('b',amountText(value)),$('span',note));metrics.append(b)};

@@ -1,0 +1,14 @@
+// Firebase SDK pinned to the same version as the existing Stores development app.
+import {mountRecoverySession} from './recovery-auth-session.mjs';
+const root=document.querySelector('#session');
+try{
+ if(location.origin!=='http://127.0.0.1:8787')throw Error('Localhost server required');
+ const res=await fetch('/api/stores-recovery/config',{cache:'no-store',credentials:'omit'});if(!res.ok)throw Error('Config unavailable');
+ const {authEmulator,...config}=await res.json(),emulatorOnly=config.projectId==='demo-stores-v3';
+ if(config.projectId!==(emulatorOnly?'demo-stores-v3':'srisakthi-stores-dev')||config.authDomain!==config.projectId+'.firebaseapp.com'||(emulatorOnly?authEmulator!=='http://127.0.0.1:9099':authEmulator!==undefined))throw Error('Development configuration required');
+ const {initializeApp}=await import('https://www.gstatic.com/firebasejs/12.17.1/firebase-app.js');
+ const {initializeAuth,inMemoryPersistence,connectAuthEmulator,signInWithEmailAndPassword,signOut}=await import('https://www.gstatic.com/firebasejs/12.17.1/firebase-auth.js');
+ const app=initializeApp(config,'stores-recovery-local-browser'),auth=initializeAuth(app,{persistence:inMemoryPersistence});
+ if(emulatorOnly)connectAuthEmulator(auth,authEmulator,{disableWarnings:true});
+ mountRecoverySession(root,{auth,signIn:signInWithEmailAndPassword,signOut,projectId:config.projectId,emulatorOnly});
+}catch{root.textContent='Development login unavailable. Start the approved localhost host; no production fallback.';}

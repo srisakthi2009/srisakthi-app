@@ -7,3 +7,5 @@
 @media(min-width:761px){.side{overflow-y:auto}.nav{flex-shrink:0}}
 .toolbar button[aria-pressed="true"]{background:#173c5b;color:white;border-color:#173c5b}
 pre.review{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;font-size:12px}
+
+.login-shell{min-height:100vh;display:grid;place-items:center;padding:20px}.login-card{width:min(100%,430px);border-top:4px solid var(--gold);padding:28px}.login-card form{display:grid;gap:15px}.login-card h1{font-size:24px;margin-bottom:10px}.session-bar{background:var(--navy);color:white;display:flex;justify-content:space-between;gap:12px;align-items:center;padding:8px 18px}.session-bar strong{font-size:13px}

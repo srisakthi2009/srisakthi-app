@@ -10,7 +10,7 @@ import {buildRecoveryReport,selectRecoveryReport,recoveryReportCSV} from './reco
 import {buildRecoveryAssetReport,filterRecoveryAssetRows} from './recovery-asset-report.mjs';
 import {previewRecoveryImport,executeRecoveryImport,recoveryImportTemplate} from './recovery-import-model.mjs';
 import {BACKUP_COLLECTIONS,createRecoveryBackup,verifyRecoveryBackup,backupDueToday} from './recovery-backup-model.mjs';
-const DEV='srisakthi-stores-dev';
+const DEV='srisakthi-stores-dev',DEMO='demo-stores-v3';
 const MAX_ROWS=10000,MAX_BODY=21*1024*1024;
 const fail=m=>{throw Error(m)};
 const own=(o,k)=>Object.hasOwn(o,k);
@@ -76,13 +76,14 @@ function safeInput(action,input){
 }
 function checkKeys(input,keys){if(!exact(input,keys))fail('Unexpected request fields');}
 function filters(v,keys){if(v===undefined)return {};checkKeys(v,keys);for(const x of Object.values(v))if(typeof x!=='string'||x.length>160)fail('Invalid report filter');return v;}
-export function createRecoveryServer({auth,db,serverTimestamp,Timestamp,now=()=>new Date()}){
- if(auth?.app?.options?.projectId!==DEV||db?.projectId!==DEV||typeof auth.verifyIdToken!=='function'||typeof Timestamp!=='function'||typeof now!=='function')fail('Development Firebase configuration required');
- const store=posting.createRecoveryAdminStore({db,projectId:DEV,serverTimestamp});
+export function createRecoveryServer({auth,db,serverTimestamp,Timestamp,now=()=>new Date(),emulatorOnly=false}){
+ const project=emulatorOnly===true?DEMO:DEV;
+ if(auth?.app?.options?.projectId!==project||db?.projectId!==project||typeof auth.verifyIdToken!=='function'||typeof Timestamp!=='function'||typeof now!=='function')fail('Development Firebase configuration required');
+ const store=posting.createRecoveryAdminStore({db,projectId:project,serverTimestamp});
  async function actorFor(authorization){
   if(typeof authorization!=='string'||authorization.length>16384||!/^Bearer [A-Za-z0-9._-]+$/.test(authorization))fail('Authentication required');
   let decoded;try{decoded=await auth.verifyIdToken(authorization.slice(7),true);}catch{fail('Authentication failed');}
-  if(!id(decoded?.uid)||decoded.sub!==decoded.uid||decoded.aud!==DEV||decoded.iss!=='https://securetoken.google.com/'+DEV||decoded.firebase?.sign_in_provider!=='password')fail('Development password admin required');
+  if(!id(decoded?.uid)||decoded.sub!==decoded.uid||decoded.aud!==project||decoded.iss!=='https://securetoken.google.com/'+project||decoded.firebase?.sign_in_provider!=='password')fail('Development password admin required');
   return Object.freeze({uid:decoded.uid,provider:'password'});
  }
  async function read(actor,kinds,{backup=false,pauseId}={}){
@@ -100,7 +101,7 @@ export function createRecoveryServer({auth,db,serverTimestamp,Timestamp,now=()=>
     records[kind]=rows.map(({id,data})=>({id,data:encodeValue(data,Timestamp)}));
     remaining-=rows.length;
    }
-   return {complete:true,writesPaused:backup,scope:posting.ROOT,projectId:DEV,asOf:asOf(timestamp),createdAt:timestamp.toISOString(),records};
+   return {complete:true,writesPaused:backup,scope:posting.ROOT,projectId:project,asOf:asOf(timestamp),createdAt:timestamp.toISOString(),records};
   });
  }
  async function membership(actor){return store.runTransaction(tx=>posting.assertRecoveryAdmin(tx,actor,{allowPaused:true}));}
@@ -125,6 +126,7 @@ export function createRecoveryServer({auth,db,serverTimestamp,Timestamp,now=()=>
   if(typeof action!=='string')fail('Unknown Stores action');
   input=safeInput(action,input);
   if(own(actions,action)){const [post,fields]=actions[action];checkKeys(input,fields);return post(store,actor,input);}
+  if(action==='sessionCheck'){checkKeys(input,[]);await membership(actor);return {uid:actor.uid,projectId:project,role:'admin'};}
   if(action==='backupStatus'){
    checkKeys(input,[]);return store.runTransaction(async tx=>{
     const uid=await posting.assertRecoveryAdmin(tx,actor,{allowPaused:true}),state=await tx.get(posting.BACKUP_PAUSE_PATH);

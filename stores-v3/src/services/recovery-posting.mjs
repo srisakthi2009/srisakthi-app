@@ -277,6 +277,184 @@ export async function postRecoveryTechnicianReturn(store,actor,input){
    recordOperation(tx,c,uid,result,stamp);return {...result,replayed:false};
  });
 }
+// R41: customer-replaced OLD part only. A previously posted consumption
+// establishes the maximum eligible quantity. No good stock/technician writes here.
+export async function postRecoveryDefectiveIntake(store,actor,input){
+ assertStore(store);
+ if(input.source!=='customer-replaced-old-part')fail('Only customer-replaced old defective parts allowed');
+ const oldSku=normalizeSku(input.oldSku),partId=partDocumentId(oldSku);
+ const c={type:'defectiveIntake',operationId:identifier(input.operationId,'operation ID'),
+   consumptionId:identifier(input.consumptionId,'consumption return ID'),technicianId:identifier(input.technicianId,'technician ID'),
+   source:input.source,oldSku,quantity:safeInt(input.quantity,'defective quantity',1,1000000),
+   arrivalDate:date(input.arrivalDate),warrantyType:field(input.warrantyType,'warranty type',80),
+   condition:field(input.condition,'condition',160),reference:field(input.reference,'receipt reference',160),
+   expectedClaimPaise:input.expectedClaimPaise===null?null:safeInt(input.expectedClaimPaise,'expected claim'),
+   remarks:field(input.remarks??'','remarks',500,true)};
+ const claimId='D_'+key(c.operationId);
+ return store.runTransaction(async tx=>{
+   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   const used=await tx.get(path('technicianReturns',c.consumptionId));
+   if(!used||used.disposition!=='Used / Consumed'||used.technicianId!==c.technicianId||used.returnId!==c.consumptionId)fail('Matching consumed return required');
+   if(c.arrivalDate<used.returnDate)fail('Defective receipt predates consumption');
+   const cap=safeInt(used.quantity,'consumed quantity',1,1000000);
+   const linked=await tx.get(path('defectiveLinks',c.consumptionId));
+   if(linked&&linked.consumptionId!==c.consumptionId)fail('Consumption link identity mismatch');
+   const before=linked?safeInt(linked.quantity,'linked quantity',0,cap):0;
+   if(before+c.quantity>cap)fail('Defective receipt exceeds linked consumed quantity');
+   const master=await tx.get(path('masters',partId));
+   if(!master||master.sku!==oldSku)fail('Old part must have a matching master');
+   const valuation=master.fixedRatePaise===null||master.fixedRatePaise===undefined?null:safeInt(master.fixedRatePaise,'old part fixed-rate valuation');
+   const stamp=store.timestamp();
+   const status='Defective Part Received';
+   tx.create(path('defectiveClaims',claimId),{...c,claimId,partId,issuedSku:used.sku,slipId:used.slipId,
+     fixedRatePaise:valuation,valuationBasis:valuation===null?'unknown':'old-part master fixed rate at receipt',
+     status,physicalLocation:'store',lastStatusDate:c.arrivalDate,revision:0,receivedCreditPaise:null,outcome:null,actor:uid,createdAt:stamp});
+   tx.set(path('defectiveLinks',c.consumptionId),{consumptionId:c.consumptionId,quantity:before+c.quantity,updatedAt:stamp});
+   tx.create(path('defectiveEvents','E_'+key(c.operationId)),{claimId,type:c.type,from:null,to:status,actor:uid,operationId:c.operationId,eventDate:c.arrivalDate,createdAt:stamp});
+   const result={claimId,status,linkedQuantity:before+c.quantity};recordOperation(tx,c,uid,result,stamp);return {...result,replayed:false};
+ });
+}
+export const DEFECTIVE_STATUSES=Object.freeze([
+ 'Defective Part Received','Pending Verification','Verified / Approved','SR Number Updated','DPR Created',
+ 'Pending Packing','Ready for Dispatch','Sent to Company','Company Received','Under Company Inspection',
+ 'Warranty Approved','Warranty Rejected','Credit Note Pending','Credit Note Received','Credit Note Verified',
+ 'Credit Note Adjusted','Closed'
+]);
+const transitions=new Map(DEFECTIVE_STATUSES.map((status,i)=>[status,
+ i===9?[DEFECTIVE_STATUSES[10],DEFECTIVE_STATUSES[11]]:
+ i===10?[DEFECTIVE_STATUSES[12]]:i===11?[DEFECTIVE_STATUSES[16]]:
+ i===16?[]:[DEFECTIVE_STATUSES[i+1]]]));
+// Strict candidate workflow. Status actions only capture evidence, never post cash.
+// Rejected warranty skips all CN statuses and closes only with recorded disposition.
+export async function advanceRecoveryDefectiveClaim(store,actor,input){
+ assertStore(store);
+ const to=input.to;
+ if(!DEFECTIVE_STATUSES.includes(to))fail('Invalid claim status');
+ const eventDate=date(input.eventDate),details=input.details??{};
+ const c={type:'defectiveStatus',operationId:identifier(input.operationId,'operation ID'),
+   claimId:identifier(input.claimId,'claim ID'),expectedRevision:safeInt(input.expectedRevision,'claim revision'),
+   to,eventDate,remarks:field(input.remarks??'','remarks',500,true),details:{}};
+ const requiredText=(k,max=160)=>{c.details[k]=field(details[k],k,max)};
+ if(to==='Verified / Approved')requiredText('verificationReference');
+ if(to==='SR Number Updated')requiredText('srNumber');
+ if(to==='DPR Created'){requiredText('dprNumber');c.details.dprDate=date(details.dprDate);if(c.details.dprDate>eventDate)fail('DPR date after status date');}
+ if(to==='Ready for Dispatch')requiredText('boxNumber');
+ if(to==='Sent to Company'){requiredText('courier');requiredText('awb');}
+ if(to==='Company Received')requiredText('companyReceiptReference');
+ if(to==='Warranty Approved'||to==='Warranty Rejected')requiredText('warrantyDecisionReference');
+ if(to==='Warranty Rejected')requiredText('rejectionReason',500);
+ if(to==='Credit Note Received'){
+   requiredText('cnNumber');c.details.cnDate=date(details.cnDate);
+   if(c.details.cnDate>eventDate)fail('CN date after status date');
+   c.details.receivedCreditPaise=safeInt(details.receivedCreditPaise,'actual CN amount',1);
+ }
+ if(to==='Credit Note Verified')requiredText('cnVerificationReference');
+ if(to==='Credit Note Adjusted')requiredText('cnAdjustmentReference');
+ if(to==='Closed'){
+   const disposition=details.disposition;
+   if(!['company retained','returned to store','returned to technician','documented disposal'].includes(disposition))fail('Recorded physical disposition required');
+   c.details.disposition=disposition;requiredText('dispositionReference');
+ }
+ return store.runTransaction(async tx=>{
+   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   const claim=await tx.get(path('defectiveClaims',c.claimId));
+   if(!claim||claim.claimId!==c.claimId)fail('Claim not found');
+   if(claim.revision!==c.expectedRevision)fail('Stale claim revision; refresh');
+   if(!transitions.get(claim.status)?.includes(to))fail('Invalid claim status transition');
+   if(eventDate<claim.lastStatusDate)fail('Status date precedes previous event');
+   const stamp=store.timestamp(),revision=safeInt(claim.revision+1,'new revision');
+   const patch={...c.details,status:to,lastStatusDate:eventDate,revision,updatedAt:stamp,updatedBy:uid};
+   if(to==='Sent to Company')patch.physicalLocation='in-transit';
+   if(to==='Company Received')patch.physicalLocation='company';
+   if(to==='Warranty Approved')patch.outcome='approved';
+   if(to==='Warranty Rejected')patch.outcome='rejected';
+   if(to==='Closed'){
+     if(claim.outcome==='rejected'&&claim.receivedCreditPaise!==null)fail('Rejected claim cannot have received credit');
+     if(claim.outcome==='approved'&&(!Number.isSafeInteger(claim.receivedCreditPaise)||claim.receivedCreditPaise<=0))fail('Approved close requires actual CN');
+     patch.physicalLocation=c.details.disposition==='returned to store'?'store':c.details.disposition;
+   }
+   tx.update(path('defectiveClaims',c.claimId),patch);
+   tx.create(path('defectiveEvents','E_'+key(c.operationId)),{...c,from:claim.status,revision,actor:uid,createdAt:stamp});
+   const result={claimId:c.claimId,status:to,revision};recordOperation(tx,c,uid,result,stamp);return {...result,replayed:false};
+ });
+}
+// Separate claim/physical-stock totals. Expected amounts are not actual received credits.
+export function summarizeRecoveryClaims(claims){
+ if(!Array.isArray(claims))fail('Claims required');
+ const seen=new Set();
+ let pendingQty=0,expected=0n,unknownExpectedQty=0,received=0n,physicalStoreQty=0,rejectedQty=0;
+ for(const c of claims){
+   const id=identifier(c.claimId,'claim ID');if(seen.has(id))fail('Duplicate claim');seen.add(id);
+   if(!DEFECTIVE_STATUSES.includes(c.status))fail('Invalid status');
+   const qty=safeInt(c.quantity,'claim quantity',1,1000000);
+   if(c.physicalLocation==='store')physicalStoreQty=safeInt(physicalStoreQty+qty,'physical quantity');
+   if(c.outcome==='rejected')rejectedQty=safeInt(rejectedQty+qty,'rejected quantity');
+   if(c.receivedCreditPaise!==null){
+     if(c.outcome!=='approved')fail('Received credit without approved warranty');
+     received+=BigInt(safeInt(c.receivedCreditPaise,'received CN',1));
+   }
+   if(c.outcome!=='rejected'&&c.status!=='Closed'&&c.receivedCreditPaise===null){
+     pendingQty=safeInt(pendingQty+qty,'pending quantity');
+     if(c.expectedClaimPaise===null)unknownExpectedQty=safeInt(unknownExpectedQty+qty,'unknown expected quantity');
+     else expected+=BigInt(safeInt(c.expectedClaimPaise,'expected claim'));
+   }
+ }
+ return {pendingQty,pendingExpectedPaise:expected.toString(),unknownExpectedQty,receivedCreditPaise:received.toString(),physicalStoreQty,rejectedQty};
+}
+// R42: physical-count adjustment with stale-balance guard and mandatory evidence.
+// Positive corrections use explicit historical rate/date (null if unavailable).
+// Damaged new stock is removed from the identified batch, never from the CN register.
+export const ADJUSTMENT_REASONS=Object.freeze(['Physical Stock Correction','Missing Stock','Damaged Store Stock','Wrong Entry Correction','Opening Stock Correction']);
+export async function postRecoveryAdjustment(store,actor,input){
+ assertStore(store);
+ const sku=normalizeSku(input.sku),partId=partDocumentId(sku),reason=input.reason;
+ if(!ADJUSTMENT_REASONS.includes(reason))fail('Approved adjustment reason required');
+ const before=safeInt(input.expectedQuantity,'expected system quantity',0,1000000000),
+   physical=safeInt(input.physicalQuantity,'counted physical quantity',0,1000000000),delta=physical-before;
+ if(!delta||Math.abs(delta)>1000000)fail('Non-zero bounded correction required');
+ if(['Missing Stock','Damaged Store Stock'].includes(reason)&&delta>0)fail('Loss or damage cannot increase stock');
+ const countDate=date(input.countDate);
+ const c={type:'stockAdjustment',operationId:identifier(input.operationId,'operation ID'),sku,reason,before,physical,countDate,
+   evidence:field(input.evidence,'adjustment evidence',160),remarks:field(input.remarks,'adjustment remarks',500)};
+ if(delta>0){
+   c.inwardDate=input.inwardDate===null?null:date(input.inwardDate);
+   if(c.inwardDate!==null&&c.inwardDate>countDate)fail('Correction batch date after count date');
+   c.fixedRatePaise=input.fixedRatePaise===null?null:safeInt(input.fixedRatePaise,'historical adjustment rate');
+ }
+ if(reason==='Damaged Store Stock')c.affectedBatchId=identifier(input.affectedBatchId,'damaged batch ID');
+ return store.runTransaction(async tx=>{
+   const uid=await assertAdmin(tx,actor),replay=await checkOperation(tx,c,uid);if(replay)return replay;
+   const master=await tx.get(path('masters',partId));
+   if(master?.active!==true||master.sku!==sku)fail('Active matching master required');
+   const balance=balanceFor(await tx.get(path('balances',partId)),sku);
+   if(balance.quantity!==before)fail('Stale physical count; recount');
+   const rows=await tx.activeBatches(partId,MAX_FIFO_BATCHES+1);
+   if(rows.length>MAX_FIFO_BATCHES||rows.some(b=>b.partId!==partId||b.sku!==sku||b.quantity<=0)||rows.reduce((n,b)=>safeInt(n+b.quantity,'batch sum'),0)!==before)fail('Batch reconciliation required');
+   let allocations=[],newBatch=null;
+   if(delta>0){
+     if(rows.length>=MAX_FIFO_BATCHES)fail('FIFO batch safety limit exceeded');
+     newBatch={batchId:'B_'+key(c.operationId),sku,partId,quantity:delta,inwardDate:c.inwardDate,fixedRatePaise:c.fixedRatePaise,sequence:balance.nextSequence};
+   }else if(reason==='Damaged Store Stock'){
+     const b=rows.find(r=>r.batchId===c.affectedBatchId);
+     if(!b||b.quantity< -delta||b.inwardDate!==null&&b.inwardDate>countDate)fail('Identified damaged batch insufficient or dated after count');
+     allocations=[{batchId:b.batchId,sku,quantity:-delta,inwardDate:b.inwardDate,fixedRatePaise:b.fixedRatePaise,sequence:b.sequence}];
+   }else{
+     allocations=planFifoIssue({sku,quantity:-delta,batches:rows,issueDate:countDate}).allocations;
+   }
+   const stamp=store.timestamp(),adjustmentId='A_'+key(c.operationId);
+   if(newBatch)tx.create(path('batches',newBatch.batchId),{...newBatch,adjustmentId,actor:uid,createdAt:stamp});
+   for(const a of allocations){
+     const b=rows.find(r=>r.batchId===a.batchId);
+     tx.update(path('batches',a.batchId),{quantity:b.quantity-a.quantity,updatedAt:stamp});
+   }
+   const history={...c,partId,adjustmentId,delta,afterQty:physical,allocations,newBatchId:newBatch?.batchId??null,actor:uid,createdAt:stamp};
+   tx.create(path('adjustments',adjustmentId),history);
+   tx.create(path('ledger','L_'+key(JSON.stringify([c.operationId,partId]))),history);
+   tx.set(path('balances',partId),{...balance,quantity:physical,nextSequence:newBatch?safeInt(balance.nextSequence+1,'next sequence',1):balance.nextSequence,updatedAt:stamp});
+   const result={adjustmentId,beforeQty:before,afterQty:physical,delta};
+   recordOperation(tx,c,uid,result,stamp);return {...result,replayed:false};
+ });
+}
 // Adapter for a trusted Admin Firestore instance. Caller supplies verified project ID
 // from the server's configured Firebase app and a serverTimestamp factory.
 // No client permission is sufficient to invoke these functions; endpoint/auth work pending.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ROOT,postRecoveryPurchase,postRecoveryStockOut,postRecoveryOpening,postRecoveryTechnicianIssue,postRecoveryTechnicianReturn,createRecoveryAdminStore,MAX_FIFO_BATCHES} from '../src/services/recovery-posting.mjs';
+import {ROOT,postRecoveryPurchase,postRecoveryStockOut,postRecoveryOpening,postRecoveryTechnicianIssue,postRecoveryTechnicianReturn,postRecoveryDefectiveIntake,advanceRecoveryDefectiveClaim,summarizeRecoveryClaims,postRecoveryAdjustment,DEFECTIVE_STATUSES,createRecoveryAdminStore,MAX_FIFO_BATCHES} from '../src/services/recovery-posting.mjs';
 import {partDocumentId} from '../src/services/part-model.mjs';
 const org='organizations/sri-sakthi-electronics', p=(c,id)=>ROOT+'/'+c+'/'+id;
 const actor={uid:'admin',provider:'password'};
@@ -203,4 +203,111 @@ test('return refuses changed historical batch snapshot without modifying either 
  f.set(k,{...b,fixedRatePaise:999});
  await assert.rejects(postRecoveryTechnicianReturn(f.store,actor,techReturn(issue.slipId)),/historical rate mismatch/);
  assert.equal(stockQty(f),1);assert.equal(outstanding(f)[0].quantity,2);
+});
+async function consumed(f,qty=2){
+ await postRecoveryPurchase(f.store,actor,purchase());
+ const i=await postRecoveryTechnicianIssue(f.store,actor,techIssue('TI',qty));
+ return postRecoveryTechnicianReturn(f.store,actor,techReturn(i.slipId,'USED','Used / Consumed',qty));
+}
+const intake=(consumptionId,op='D1',qty=1)=>({operationId:op,consumptionId,technicianId:'TECH1',
+ source:'customer-replaced-old-part',oldSku:sku2,quantity:qty,arrivalDate:'2026-12-27',warrantyType:'Warranty',
+ condition:'Old defective',reference:'RETURN-1',expectedClaimPaise:1200});
+const advance=(claimId,revision,to,details={},op='S'+revision)=>({claimId,expectedRevision:revision,to,details,operationId:op,eventDate:'2026-12-27'});
+const detailsByStatus={
+ 'Verified / Approved':{verificationReference:'V1'},'SR Number Updated':{srNumber:'SR1'},
+ 'DPR Created':{dprNumber:'DPR1',dprDate:'2026-12-27'},'Ready for Dispatch':{boxNumber:'BOX1'},
+ 'Sent to Company':{courier:'Courier',awb:'AWB1'},'Company Received':{companyReceiptReference:'REC1'},
+ 'Warranty Approved':{warrantyDecisionReference:'WA1'},'Warranty Rejected':{warrantyDecisionReference:'WR1',rejectionReason:'Not eligible'},
+ 'Credit Note Received':{cnNumber:'CN1',cnDate:'2026-12-27',receivedCreditPaise:1000},
+ 'Credit Note Verified':{cnVerificationReference:'CHECK1'},'Credit Note Adjusted':{cnAdjustmentReference:'ADJ1'},
+ 'Closed':{disposition:'company retained',dispositionReference:'DOC1'}
+};
+async function progress(f,claimId,statuses,start=0){
+ let rev=start;
+ for(const status of statuses){
+  const r=await advanceRecoveryDefectiveClaim(f.store,actor,advance(claimId,rev,status,detailsByStatus[status]??{}));
+  assert.equal(r.status,status);rev=r.revision;
+ }
+ return rev;
+}
+test('old defective intake uses consumed link, different SKU, does not change good stock or technician outstanding',async()=>{
+ const f=fake(),u=await consumed(f);
+ const r=await postRecoveryDefectiveIntake(f.store,actor,intake(u.returnId));
+ assert.equal(stockQty(f),1);assert.equal(outstanding(f)[0].quantity,0);
+ assert.equal(f.read(p('balances',partId2)).quantity,0);
+ const c=f.read(p('defectiveClaims',r.claimId));assert.equal(c.oldSku,sku2);assert.equal(c.issuedSku,sku);assert.equal(c.fixedRatePaise,2500);
+ assert.equal(c.receivedCreditPaise,null);assert.equal(c.physicalLocation,'store');
+ assert.deepEqual(await postRecoveryDefectiveIntake(f.store,actor,intake(u.returnId)),{...r,replayed:true});
+ await postRecoveryDefectiveIntake(f.store,actor,intake(u.returnId,'D2'));
+ await assert.rejects(postRecoveryDefectiveIntake(f.store,actor,intake(u.returnId,'D3')),/exceeds linked/);
+ assert.equal(stockQty(f),1);
+});
+test('defective intake rejects new damaged part, missing consumption, and wrong technician',async()=>{
+ const f=fake(),u=await consumed(f);
+ await assert.rejects(postRecoveryDefectiveIntake(f.store,actor,{...intake(u.returnId),source:'new-store-damaged'}),/Only customer/);
+ await assert.rejects(postRecoveryDefectiveIntake(f.store,actor,intake('fake')),/Matching consumed/);
+ await assert.rejects(postRecoveryDefectiveIntake(f.store,actor,{...intake(u.returnId),technicianId:'OTHER'}),/Matching consumed/);
+});
+test('concurrent defective intakes cannot exceed consumed quantity',async()=>{
+ const f=fake(),u=await consumed(f,1);
+ const result=await Promise.allSettled([postRecoveryDefectiveIntake(f.store,actor,intake(u.returnId,'D1')),postRecoveryDefectiveIntake(f.store,actor,intake(u.returnId,'D2'))]);
+ assert.equal(result.filter(x=>x.status==='fulfilled').length,1);assert.equal(stockQty(f),2);
+});
+test('17 exact statuses and approved CN branch records evidence and actual credit without stock movements',async()=>{
+ const f=fake(),u=await consumed(f),r=await postRecoveryDefectiveIntake(f.store,actor,intake(u.returnId));
+ assert.equal(DEFECTIVE_STATUSES.length,17);
+ const list=DEFECTIVE_STATUSES.slice(1).filter(s=>s!=='Warranty Rejected');
+ await progress(f,r.claimId,list);
+ const c=f.read(p('defectiveClaims',r.claimId));
+ assert.equal(c.status,'Closed');assert.equal(c.outcome,'approved');assert.equal(c.receivedCreditPaise,1000);assert.equal(c.cnNumber,'CN1');assert.equal(stockQty(f),1);
+ assert.deepEqual(summarizeRecoveryClaims([c]),{pendingQty:0,pendingExpectedPaise:'0',unknownExpectedQty:0,receivedCreditPaise:'1000',physicalStoreQty:0,rejectedQty:0});
+});
+test('rejected branch closes with evidence and never fabricates CN received',async()=>{
+ const f=fake(),u=await consumed(f),r=await postRecoveryDefectiveIntake(f.store,actor,intake(u.returnId));
+ const rev=await progress(f,r.claimId,[...DEFECTIVE_STATUSES.slice(1,10),'Warranty Rejected']);
+ await assert.rejects(advanceRecoveryDefectiveClaim(f.store,actor,advance(r.claimId,rev,'Credit Note Pending')),/Invalid claim status/);
+ await progress(f,r.claimId,['Closed'],rev);
+ const c=f.read(p('defectiveClaims',r.claimId));assert.equal(c.outcome,'rejected');assert.equal(c.receivedCreditPaise,null);
+ assert.equal(summarizeRecoveryClaims([c]).receivedCreditPaise,'0');
+});
+test('claim transitions require evidence, sequence, current revision and idempotent retry',async()=>{
+ const f=fake(),u=await consumed(f),r=await postRecoveryDefectiveIntake(f.store,actor,intake(u.returnId));
+ await assert.rejects(advanceRecoveryDefectiveClaim(f.store,actor,advance(r.claimId,0,'Credit Note Received',detailsByStatus['Credit Note Received'])),/Invalid claim status/);
+ const first=advance(r.claimId,0,'Pending Verification');
+ const res=await advanceRecoveryDefectiveClaim(f.store,actor,first);
+ assert.deepEqual(await advanceRecoveryDefectiveClaim(f.store,actor,first),{...res,replayed:true});
+ await assert.rejects(advanceRecoveryDefectiveClaim(f.store,actor,advance(r.claimId,1,'Verified / Approved')),/verificationReference/);
+ await assert.rejects(advanceRecoveryDefectiveClaim(f.store,actor,advance(r.claimId,0,'Verified / Approved',detailsByStatus['Verified / Approved'],'NEW')),/Stale claim revision/);
+ const rows=summarizeRecoveryClaims([f.read(p('defectiveClaims',r.claimId))]);assert.equal(rows.pendingExpectedPaise,'1200');assert.equal(rows.receivedCreditPaise,'0');assert.equal(rows.physicalStoreQty,1);
+});
+const adjust=(op='AD1',expectedQuantity=3,physicalQuantity=2,reason='Physical Stock Correction')=>({operationId:op,sku,expectedQuantity,physicalQuantity,reason,countDate:'2026-12-27',evidence:'COUNT-1',remarks:'Verified difference'});
+test('stock correction records before/after and FIFO history exactly once',async()=>{
+ const f=fake();await postRecoveryPurchase(f.store,actor,purchase());
+ const r=await postRecoveryAdjustment(f.store,actor,adjust());assert.equal(r.delta,-1);assert.equal(stockQty(f),2);
+ const h=f.read(p('adjustments',r.adjustmentId));assert.equal(h.before,3);assert.equal(h.afterQty,2);assert.equal(h.allocations[0].fixedRatePaise,2500);
+ assert.deepEqual(await postRecoveryAdjustment(f.store,actor,adjust()),{...r,replayed:true});
+ await assert.rejects(postRecoveryAdjustment(f.store,actor,adjust('AD2')),/Stale physical count/);
+});
+test('positive correction explicitly retains unknown rate and date; no invented master valuation',async()=>{
+ const f=fake();await postRecoveryPurchase(f.store,actor,purchase());
+ await postRecoveryAdjustment(f.store,actor,{...adjust('AD1',3,4),inwardDate:null,fixedRatePaise:null});
+ assert.equal(stockQty(f),4);assert(f.entries().some(([k,b])=>k.startsWith(ROOT+'/batches/')&&b.fixedRatePaise===null&&b.inwardDate===null));
+ await assert.rejects(postRecoveryStockOut(f.store,actor,out()),/unknown inward dates/);
+});
+test('damaged new stock removes identified batch only, no defective claim',async()=>{
+ const f=fake();await postRecoveryPurchase(f.store,actor,purchase());
+ await postRecoveryPurchase(f.store,actor,{...purchase('P2','INV-2'),inwardDate:'2026-11-01'});
+ const batches=f.entries().filter(([k])=>k.startsWith(ROOT+'/batches/')).map(([,v])=>v);
+ await postRecoveryAdjustment(f.store,actor,{...adjust('AD1',6,5,'Damaged Store Stock'),affectedBatchId:batches[1].batchId});
+ assert.equal(f.read(p('batches',batches[0].batchId)).quantity,3);
+ assert.equal(f.read(p('batches',batches[1].batchId)).quantity,2);
+ assert.equal(f.entries().filter(([k])=>k.startsWith(ROOT+'/defectiveClaims/')).length,0);
+});
+test('adjustment rejects nonadmin, missing reason/evidence, negative count, and loss increase',async()=>{
+ const f=fake();await postRecoveryPurchase(f.store,actor,purchase());
+ await assert.rejects(postRecoveryAdjustment(f.store,{uid:'viewer',provider:'password'},adjust()),/admin/);
+ await assert.rejects(postRecoveryAdjustment(f.store,actor,{...adjust(),evidence:''}),/evidence/);
+ await assert.rejects(postRecoveryAdjustment(f.store,actor,adjust('AD1',3,-1)),/Invalid counted/);
+ await assert.rejects(postRecoveryAdjustment(f.store,actor,adjust('AD1',3,4,'Missing Stock')),/cannot increase/);
+ assert.equal(stockQty(f),3);
 });

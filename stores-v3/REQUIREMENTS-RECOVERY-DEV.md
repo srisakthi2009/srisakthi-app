@@ -123,3 +123,42 @@ No existing production or development database records have been read or written
   Pending also: audited master management, authenticated server endpoint,
   emulator SDK/concurrency testing, real migration review, adjustment, defective
   and claim workflow, reports, UI, restore and whole requirement acceptance.
+
+## Increment 4 — old customer defective, CN and adjustments (2026-12-27)
+
+Phase 3 GitHub security checks passed. This candidate adds R41/R17 and R42
+domain transactions, not a deployed UI or server endpoint.
+
+- Old customer part intake must link an existing Used/Consumed technician return.
+  Cumulative linked quantity cannot exceed that consumption; original and old
+  part codes can differ. No good stock or technician quantity is decremented
+  during intake. New damaged stock is refused in this path. Old part master is
+  required; its fixed-rate valuation at receipt is labelled separately from
+  expected claim and actual CN, missing valuation remains null.
+- All 17 recovered status labels, strict sequential candidate transitions,
+  alternative approved/rejected warranty branches. Rejected claims go straight
+  to Closed with documented outcome/disposition and no received CN. Approval
+  requires actual CN and evidence of verification/adjustment before closure.
+  Status revisions, dates and event history are protected against stale edits
+  and retry duplicates. Evidence fields captured at applicable transitions.
+- Physical location (store, transit, company, documented final disposition) is
+  separate from claim status; a closed record returned to store is still physically
+  present. The disposition records an already documented action, not permission
+  to dispose of inventory. Pending-not-received expected claim values and actual
+  received credit are separate; they do not affect good stock value or cash.
+  CN amounts are claim-level allocated amounts; shared company CN total and
+  duplicate allocation reconciliation must be implemented before release.
+  Strict workflow/evidence assumptions, claim branch exceptions and CN allocation
+  rules need owner validation at acceptance; no stage skips are currently allowed.
+- Admin-only physical count adjustment records expected count, verified count,
+  mandatory reason/evidence/remarks, delta, actor and ledger. Stale counts refused.
+  Loss and damage cannot increase stock. Damaged new stock removes the identified
+  physical batch (single batch per adjustment); other negative counts allocate
+  FIFO. Positive corrections require explicit historical date/rate or null;
+  no current master price or age fabricated. No adjustment enters claim register.
+- Added four recovery collections to candidate admin read allowlist; all browser
+  direct writes remain denied. Tests expanded in development CI.
+- Local selected suites: 141 pass / 0 fail, 10 new tests (41 recovery total).
+  Still serial atomic fake, not real Admin SDK concurrent transactions.
+  Pending: shared CN reconciliation, defective report/filter/UI, authenticated
+  server/SDK emulator integration, migration/actual counts, full R01–R48 testing.

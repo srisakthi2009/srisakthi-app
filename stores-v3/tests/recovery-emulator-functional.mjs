@@ -76,7 +76,10 @@ export async function exerciseRecoveryRequirements({config,db,auth,user,Timestam
   const pause={pauseId:'FUNC_BACKUP',confirmed:true};await run('backupPause',pause);
   const backup=await run('backupExport',pause),restored=await rehearseEmulatorRestore(backup.content,{confirmed:true,expectedChecksum:backup.checksum});
   assert.equal(restored.checksum,backup.checksum);assert.equal(restored.summary.good.quantity,6);assert.equal(restored.summary.assets.assigned.quantity,1);assert.equal(restored.summary.cn.receivedCreditPaise,'1000');
-  await run('backupResume',pause);
+  const backupReceipt=await run('backupRecordVerification',{content:backup.content,confirmed:true});
+  assert.equal(backupReceipt.replayed,false);assert.equal((await run('backupRecordVerification',{content:backup.content,confirmed:true})).replayed,true);
+  assert.equal((await run('backupDailyStatus')).currentPauseVerified,true);assert.equal((await run('backupDailyStatus')).due,false);
+  await run('backupResume',pause);assert.equal((await run('backupDailyStatus')).currentPauseVerified,false);
   // Verify actual token is no longer authorized after membership removal.
   await member.update({active:false});await assert.rejects(run('dashboard'),/session ended/i);assert.equal(revoked,1);
   await member.update({active:true});console.log('PASS actual emulator HTTP functional workflow: master/import, purchase, FIFO, custody, CN, adjustment, assets, aging, exports, restore and membership denial');

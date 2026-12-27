@@ -31,6 +31,7 @@ export function createDemoClient(){
   if(action==='workflowRows'&&Object.hasOwn(demoRows,input.kind))return {rows:structuredClone(demoRows[input.kind])};
   if(action==='assetReport'){const pending=filterRecoveryAssetRows(asset.pending,input.filters);return input.csv?{csv:recoveryReportCSV(pending)}:structuredClone({...asset,pending});}
   if(action==='backupStatus')return {paused:false,owned:false,pauseId:null};
+  if(action==='backupDailyStatus')return {due:true,snapshotAt:null,verifiedAt:null,currentPauseVerified:false};
   if(action==='masterDirectory'){
    const groups={masters:DEMO_SNAPSHOT.masters.map(m=>({...validateRecoveryPart({...m,maxStock:30,location:'Demo rack A1',fixedRatePaise:DEMO_SNAPSHOT.batches.find(x=>x.sku===m.sku&&x.fixedRatePaise!==null)?.fixedRatePaise??10000}),revision:0})),suppliers:[{id:'DEMO-S1',name:'Demo supplier',phone:'',address:'',active:true,revision:0}],technicians:[{...demoRows.technicians[0],phone:'',revision:0}]};
    if(!Object.hasOwn(groups,input.kind))fail('Unknown master kind');const q=(input.search??'').toLowerCase();return {rows:structuredClone(groups[input.kind].filter(r=>!q||[r.sku,r.id,r.name,r.brand,r.category].some(v=>String(v??'').toLowerCase().includes(q))))};

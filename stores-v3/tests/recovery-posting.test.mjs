@@ -827,3 +827,32 @@ test('operation audit preserves nanosecond UTC posting timestamp and filters UTC
  assert.equal(filterOperationAudit(rows,{from:'2026-12-27',to:'2026-12-27'}).length,1);assert.equal(filterOperationAudit(rows,{from:'2026-12-28'}).length,0);
  assert.throws(()=>buildOperationAudit([{id:'OP1',data:{type:'purchase',result:{},fingerprint:'a'.repeat(64)}}]),/Invalid operation/);
 });
+
+test('daily backup receipt persists across server instances, is verified from issued file, and stays out of backup',async()=>{
+ const {run,f,config}=serverFixture();
+ f.delete(p('balances',partId));f.delete(p('balances',partId2));
+ await run('opening',opening());await run('opening',{...opening('OPEN2',0,[]),sku:sku2,source:'new-empty'});
+ assert.deepEqual(await run('backupDailyStatus'),{due:true,snapshotAt:null,verifiedAt:null,currentPauseVerified:false});
+ const pause={pauseId:'DAILY1',confirmed:true};await run('backupPause',pause);
+ const b=await run('backupExport',pause),afterExport=f.entries();
+ await run('backupVerify',{content:b.content});assert.deepEqual(f.entries(),afterExport,'read-only verify remains read-only');
+ await assert.rejects(run('backupRecordVerification',{content:b.content,confirmed:false}),/confirmation/);
+ await assert.rejects(run('backupRecordVerification',{content:b.content.replace('SSE-Stores-Recovery','tampered'),confirmed:true}));
+ f.set(org+'/members/otheradmin',{active:true,role:'admin'});
+ await assert.rejects(run('backupRecordVerification',{content:b.content,confirmed:true},'otheradmin'),/latest server-issued/);
+ const input={content:b.content,confirmed:true};
+ const original=verifyRecoveryBackup(b.content).body;
+ const forged=createRecoveryBackup({...original,createdAt:'2026-12-27T11:59:00.000Z',complete:true,writesPaused:true});
+ await assert.rejects(run('backupRecordVerification',{content:forged,confirmed:true}),/latest server-issued/);
+ assert.equal((await run('backupRecordVerification',input)).replayed,false);
+ assert.equal((await run('backupRecordVerification',input)).replayed,true);
+ assert.equal((await run('backupDailyStatus')).currentPauseVerified,true);
+ const fresh=createRecoveryServer(config),again=(action,input={})=>fresh.dispatch({authorization:'Bearer admin',action,input});
+ assert.equal((await again('backupDailyStatus')).due,false);
+ const same=await again('backupExport',pause);assert.equal(same.checksum,b.checksum);
+ assert(!same.content.includes('backupVerifiedReceipt'));assert(!same.content.includes('backupExportReceipt'));
+ await again('backupResume',pause);assert.equal((await again('backupDailyStatus')).currentPauseVerified,false);
+ const tomorrow=createRecoveryServer({...config,now:()=>new Date('2026-12-28T12:00:00Z')});
+ assert.equal((await tomorrow.dispatch({authorization:'Bearer admin',action:'backupDailyStatus'})).due,true);
+ await assert.rejects(run('backupDailyStatus',{},'viewer'),/admin/);
+});

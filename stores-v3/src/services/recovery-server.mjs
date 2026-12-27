@@ -13,6 +13,7 @@ import {previewRecoveryImport,executeRecoveryImport,recoveryImportTemplate} from
 import {BACKUP_COLLECTIONS,createRecoveryBackup,verifyRecoveryBackup,backupDueToday} from './recovery-backup-model.mjs';
 const DEV='srisakthi-stores-dev',DEMO='demo-stores-v3';
 const MAX_ROWS=10000,MAX_BODY=21*1024*1024;
+const EXPORT_RECEIPT=posting.ROOT+'/controls/backupExportReceipt',VERIFIED_RECEIPT=posting.ROOT+'/controls/backupVerifiedReceipt';
 const fail=m=>{throw Error(m)};
 const own=(o,k)=>Object.hasOwn(o,k);
 const plain=o=>o!==null&&typeof o==='object'&&(Object.getPrototypeOf(o)===Object.prototype||Object.getPrototypeOf(o)===null);
@@ -59,7 +60,7 @@ function safeInput(action,input){
  if(!plain(input))fail('Invalid request payload');
  const str=JSON.stringify(input);
  if(typeof str!=='string'||Buffer.byteLength(str,'utf8')>MAX_BODY)fail('Request exceeds limit');
- if(action!=='backupVerify'&&Buffer.byteLength(str,'utf8')>2*1024*1024)fail('Request exceeds limit');
+ if(!['backupVerify','backupRecordVerification'].includes(action)&&Buffer.byteLength(str,'utf8')>2*1024*1024)fail('Request exceeds limit');
  return input;
 }
 function checkKeys(input,keys){if(!exact(input,keys))fail('Unexpected request fields');}
@@ -121,6 +122,13 @@ export function createRecoveryServer({auth,db,serverTimestamp,Timestamp,now=()=>
     if(!state||state.paused===false)return {paused:false,owned:false,pauseId:null};
     if(state.paused!==true||!id(state.pauseId))fail('Invalid backup control state');
     return {paused:true,owned:state.owner===uid,pauseId:state.owner===uid?state.pauseId:null};
+   });
+  }
+  if(action==='backupDailyStatus'){
+   checkKeys(input,[]);return store.runTransaction(async tx=>{
+    const uid=await posting.assertRecoveryAdmin(tx,actor,{allowPaused:true}),verified=await tx.get(VERIFIED_RECEIPT),current=await tx.get(EXPORT_RECEIPT),pause=await tx.get(posting.BACKUP_PAUSE_PATH);
+    const snapshotAt=verified?.snapshotAt??null,verifiedAt=verified?.verifiedAt??null;
+    return {due:backupDueToday(snapshotAt,now().toISOString()),snapshotAt,verifiedAt,currentPauseVerified:!!(verified&&current&&pause?.paused===true&&pause.owner===uid&&verified.owner===uid&&verified.pauseId===pause.pauseId&&current.pauseId===pause.pauseId&&current.checksum===verified.checksum)};
    });
   }
   if(action==='masterDirectory'){
@@ -206,11 +214,31 @@ export function createRecoveryServer({auth,db,serverTimestamp,Timestamp,now=()=>
    checkKeys(input,['pauseId','confirmed']);if(input.confirmed!==true||!id(input.pauseId))fail('Explicit backup confirmation required');
    const snapshot=await read(actor,BACKUP_COLLECTIONS,{backup:true,pauseId:input.pauseId});
    const content=createRecoveryBackup(snapshot),v=verifyRecoveryBackup(content);
+   // Only metadata is stored, never the backup file, credentials or business data.
+   // Re-check pause and membership atomically before recording the issued snapshot.
+   await store.runTransaction(async tx=>{
+    const uid=await posting.assertRecoveryAdmin(tx,actor,{allowPaused:true}),pause=await tx.get(posting.BACKUP_PAUSE_PATH);
+    if(pause?.paused!==true||pause.owner!==uid||pause.pauseId!==input.pauseId)fail('Matching manual backup pause required');
+    tx.set(EXPORT_RECEIPT,{checksum:v.checksum,owner:uid,pauseId:input.pauseId,snapshotAt:v.body.createdAt,projectId:project});
+   });
    return {content,checksum:v.checksum,counts:v.body.counts,createdAt:v.body.createdAt};
   }
   if(action==='backupVerify'){
    checkKeys(input,['content']);await membership(actor);const v=verifyRecoveryBackup(input.content);
    return {checksum:v.checksum,counts:v.body.counts,summary:v.body.summary,createdAt:v.body.createdAt};
+  }
+  if(action==='backupRecordVerification'){
+   checkKeys(input,['content','confirmed']);if(input.confirmed!==true)fail('Explicit verification receipt confirmation required');
+   const v=verifyRecoveryBackup(input.content);if(v.body.projectId!==project)fail('Matching backup project required');
+   const verifiedAt=now().toISOString();backupDueToday(v.body.createdAt,verifiedAt);
+   return store.runTransaction(async tx=>{
+    const uid=await posting.assertRecoveryAdmin(tx,actor,{allowPaused:true}),issued=await tx.get(EXPORT_RECEIPT),previous=await tx.get(VERIFIED_RECEIPT);
+    if(!issued||issued.owner!==uid||issued.projectId!==project||issued.checksum!==v.checksum||issued.snapshotAt!==v.body.createdAt)fail('Saved file does not match latest server-issued export');
+    if(previous?.checksum===v.checksum&&previous.owner===uid&&previous.pauseId===issued.pauseId)return {snapshotAt:previous.snapshotAt,verifiedAt:previous.verifiedAt,replayed:true};
+    if(previous&&+new Date(previous.snapshotAt)>+new Date(v.body.createdAt))fail('Older backup cannot replace latest verification');
+    tx.set(VERIFIED_RECEIPT,{checksum:v.checksum,owner:uid,pauseId:issued.pauseId,snapshotAt:v.body.createdAt,verifiedAt,projectId:project});
+    return {snapshotAt:v.body.createdAt,verifiedAt,replayed:false};
+   });
   }
   if(action==='backupDue'){checkKeys(input,['lastVerifiedAt']);await membership(actor);return {due:backupDueToday(input.lastVerifiedAt,now().toISOString())};}
   fail('Unknown Stores action');

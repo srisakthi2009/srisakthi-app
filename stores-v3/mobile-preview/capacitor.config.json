@@ -1,0 +1,7 @@
+{
+  "appId": "com.srisakthi.stores.recovery.preview",
+  "appName": "SSE Stores Preview",
+  "webDir": "www",
+  "server": { "hostname": "localhost", "androidScheme": "https", "cleartext": false },
+  "android": { "allowMixedContent": false, "webContentsDebuggingEnabled": false }
+}

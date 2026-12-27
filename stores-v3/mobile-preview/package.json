@@ -1,0 +1,18 @@
+{
+  "name": "sse-stores-recovery-preview",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare:web": "node prepare-web.mjs",
+    "test": "node --test preview.test.mjs",
+    "prepare:android": "npm run prepare:web && cap add android && node harden-android.mjs && cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/core": "7.6.11",
+    "@capacitor/android": "7.6.11"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "7.6.11"
+  }
+}

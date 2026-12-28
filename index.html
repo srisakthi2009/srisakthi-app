@@ -135,7 +135,7 @@
           <select id="login-user-select" required class="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-800 focus:border-[#0F1E4A] focus:bg-white focus:outline-none">
             <option value="">-- Choose Your Name --</option>
 
-            <optgroup label="Service Technicians (9)">
+            <optgroup label="Service Technicians (10)">
               <option value="A Vinoth">👨‍🔧 A Vinoth</option>
               <option value="Shanmugam Deepak">👨‍🔧 Shanmugam Deepak</option>
               <option value="Prabaharan Dhanapal">👨‍🔧 Prabaharan Dhanapal</option>
@@ -145,6 +145,7 @@
               <option value="NANDHA KUMAR">👨‍🔧 NANDHA KUMAR</option>
               <option value="Balakrishna">👨‍🔧 Balakrishna</option>
               <option value="GS">👨‍🔧 GS</option>
+              <option value="Muthukmar Murugesan">👨‍🔧 Muthukmar Murugesan</option>
             </optgroup>
           </select>
         </div>
@@ -1018,7 +1019,8 @@
       "Mariyaprakasam Ebienesr",
       "NANDHA KUMAR",
       "Balakrishna",
-      "GS"
+      "GS",
+      "Muthukmar Murugesan"
     ];
 
 
@@ -1116,7 +1118,7 @@
 
     async function initFirebase() {
       try {
-        // Default built-in Firebase Config for Sri Sakthi CRM so all 9 technicians auto-connect
+        // Default built-in Firebase Config for Sri Sakthi CRM so technicians auto-connect
         const defaultSriSakthiFirebase = {
           apiKey: "AIzaSyAgjdSJn1SEZ71zWGARE8wCSkgQRoebnnk",
           authDomain: "srisakthi-crm.firebaseapp.com",
@@ -2324,6 +2326,109 @@ function inWords(p){
       dialog.showModal();
     }
 
+    const editableCharges = [
+      ["serviceCharges", "Service Charges"],
+      ["spareCost", "Spare Cost"],
+      ["amc", "AMC"],
+      ["accessories", "Accessories"],
+      ["others", "Others"]
+    ];
+
+    function buildChargeCorrection(invoice, original, charges) {
+      const values = Object.values(charges);
+      if (values.some(value => !Number.isInteger(value) || value < 0 || value > 99999)) {
+        throw new Error("Enter whole rupees from 0 to 99,999 per charge.");
+      }
+      if (editableCharges.some(([key]) => Number(invoice.charges?.[key] ?? 0) !== Number(original.charges?.[key] ?? 0))
+          || invoice.grandTotal !== original.grandTotal || invoice.paymentStatus !== original.paymentStatus
+          || invoice.officeReceived !== original.officeReceived) {
+        throw new Error("Invoice changed. Close this dialog and reopen the latest invoice.");
+      }
+      const grandTotal = values.reduce((sum, value) => sum + value, 0);
+      if (grandTotal !== invoice.grandTotal && (invoice.paymentStatus !== "Pending" || invoice.officeReceived || invoice.technicianAdvance)) {
+        throw new Error("This bill has payment or handover recorded. Keep the total the same when correcting charge categories.");
+      }
+      return { charges: { ...invoice.charges, ...charges }, grandTotal };
+    }
+
+    function openEditCharges(invoice) {
+      if (currentUserRole !== "ADMIN" || !db || !firebaseUser) {
+        return showToast("Sign in as Admin and connect to save charge corrections.", "error");
+      }
+      const original = { ...invoice, charges: { ...invoice.charges } };
+      const dialog = document.createElement("dialog");
+      dialog.className = "rounded-xl p-5 w-[min(92vw,30rem)] max-h-[90vh] overflow-auto shadow-xl backdrop:bg-slate-900/50";
+      dialog.innerHTML = `
+        <form class="space-y-3">
+          <h3 class="text-lg font-extrabold">Edit Charges <span></span></h3>
+          <p class="text-xs">Paid or handed-over bills must keep the same total. Changing AMC or Accessories can affect incentives.</p>
+          ${editableCharges.map(([key, label]) => `
+            <label class="flex justify-between items-center gap-3 text-sm">${label}
+              <input class="w-28 border rounded p-2" name="${key}" type="number" min="0" max="99999" step="1" required>
+            </label>`).join("")}
+          <p class="font-bold">Grand Total <output></output></p>
+          <label class="block text-sm">Reason for correction
+            <input class="block w-full border rounded p-2" name="reason" maxlength="160" required>
+          </label>
+          <p role="status" class="text-sm text-red-700"></p>
+          <div class="flex justify-end gap-3">
+            <button type="button" class="p-2">Cancel</button>
+            <button class="bg-blue-900 text-white rounded px-3 py-2">Save Changes</button>
+          </div>
+        </form>`;
+      const form = dialog.querySelector("form");
+      const status = dialog.querySelector("[role=status]");
+      dialog.querySelector("h3 span").textContent = "#" + original.invoiceNo;
+      for (const [key] of editableCharges) form.elements[key].value = original.charges[key] ?? 0;
+      const readCharges = () => Object.fromEntries(editableCharges.map(([key]) => [key, form.elements[key].valueAsNumber]));
+      const showTotal = () => {
+        const total = Object.values(readCharges()).reduce((sum, value) => sum + value, 0);
+        form.querySelector("output").textContent = Number.isFinite(total) ? "₹" + formatINR(total) : "—";
+      };
+      form.oninput = showTotal;
+      form.querySelector("button[type=button]").onclick = () => dialog.close();
+      dialog.onclose = () => dialog.remove();
+      form.onsubmit = async event => {
+        event.preventDefault();
+        if (form.inert || currentUserRole !== "ADMIN" || !firebaseUser) return;
+        const reason = form.elements.reason.value.trim();
+        if (!reason) { status.textContent = "Enter a reason for the correction."; return; }
+        const charges = readCharges();
+        const changes = editableCharges.filter(([key]) => charges[key] !== Number(original.charges[key] ?? 0));
+        if (!changes.length) { status.textContent = "No charges changed."; return; }
+        const details = changes.map(([key, label]) => label + " ₹" + (original.charges[key] ?? 0) + " → ₹" + charges[key]).join(", ");
+        status.textContent = "";
+        form.inert = true;
+        dialog.oncancel = event => event.preventDefault();
+        try {
+          const ref = doc(db, "sseInvoices", "INV_" + original.invoiceNo);
+          const history = doc(collection(db, "sseEvents"));
+          await runTransaction(db, async transaction => {
+            const snapshot = await transaction.get(ref);
+            if (!snapshot.exists()) throw new Error("Invoice no longer exists.");
+            const latest = snapshot.data();
+            const patch = buildChargeCorrection(latest, original, charges);
+            transaction.update(ref, patch);
+            transaction.set(history, {
+              name: latest.attendedBy,
+              action: "Edited charges #" + original.invoiceNo + " · " + details + " · " + reason,
+              at: serverTimestamp()
+            });
+          });
+          dialog.close();
+          showToast("Charges saved for #" + original.invoiceNo, "success");
+        } catch (error) {
+          status.textContent = error.code ? "Save could not be confirmed. Check Admin access and your connection, then reopen the invoice." : error.message;
+        } finally {
+          form.inert = false;
+          dialog.oncancel = null;
+        }
+      };
+      showTotal();
+      document.body.append(dialog);
+      dialog.showModal();
+    }
+
     function incentivePaise(inv) {
       const charge = key => {
         const value = Number(inv.charges?.[key]);
@@ -2578,6 +2683,10 @@ function inWords(p){
               >
                 PDF / View
               </button>
+              <button type="button" data-edit-charges-id="${inv.invoiceNo}"
+                class="px-2.5 py-1.5 rounded-lg bg-amber-100 text-amber-900 text-xs font-bold">
+                Edit Charges
+              </button>
               ${isPaid && !isOfficeRec ? `
                 <button
                   type="button"
@@ -2600,6 +2709,13 @@ function inWords(p){
           </td>
         </tr>
       `}).join("");
+
+      document.querySelectorAll("[data-edit-charges-id]").forEach(button => {
+        button.onclick = () => {
+          const invoice = allInvoices.find(bill => bill.invoiceNo === button.dataset.editChargesId);
+          if (invoice) openEditCharges(invoice);
+        };
+      });
 
       document.querySelectorAll(".admin-open-inv-btn").forEach(btn => {
         btn.addEventListener("click", () => {

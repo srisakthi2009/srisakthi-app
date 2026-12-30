@@ -13,7 +13,7 @@ const field=(label,name,type='text',options={})=>{
  const l=$('label',undefined,'field');l.append($('span',label));let i;
  if(type==='select'){i=$('select');for(const v of options.values??[]){const [key,text]=Array.isArray(v)?v:[v,v];i.append(new Option(text,key));}}
  else if(type==='textarea')i=$('textarea');else{i=$('input');i.type=type;}
- i.name=name;i.required=options.required!==false;if(options.value!==undefined)i.value=options.value;
+ i.name=name;i.required=options.required!==false;if(options.value!==undefined){i.value=options.value;if(type==='select'){for(const o of i.options)o.defaultSelected=o.value===String(options.value);}else i.defaultValue=options.value;}
  if(options.placeholder)i.placeholder=options.placeholder;if(options.min!==undefined)i.min=options.min;if(options.max!==undefined)i.max=options.max;if(type==='number')i.step='1';if(options.readOnly)i.readOnly=true;
  l.append(i);if(options.help)l.append($('small',options.help));return {l,i};
 };
@@ -109,8 +109,8 @@ export function mountRecoveryApp(root,client){
   },'primary');
   const details=$('pre'),post=button('Confirm & save',async()=>{
    if(!payload||demo||busy)return;setBusy(true);post.disabled=true;cancel.disabled=true;message(status,'Saving reviewed entry…');
-   try{const result=await client.call(action,payload);message(status,'Saved · '+(result.replayed?'Existing operation confirmed.':'Server confirmed.')+' Ref: '+payload.operationId+' · '+JSON.stringify(statusResult(result)),'success');box.hidden=true;payload=null;reviewPending=false;
-    form.reset();lock(false);reviewBtn.disabled=false;parent.dispatchEvent(new Event('saved'));
+   try{const result=await client.call(action,payload);message(status,'Saved · '+(result.replayed?'Existing operation confirmed.':'Server confirmed.')+' Ref: '+payload.operationId+' · '+JSON.stringify(statusResult(result)),'success');box.hidden=true;const savedPayload=payload;payload=null;reviewPending=false;
+    form.reset();lock(false);reviewBtn.disabled=false;parent.dispatchEvent(new CustomEvent('saved',{detail:{payload:savedPayload,result}}));
    }catch(e){message(status,e.message+' · Outcome may be uncertain. Review server records before changing this entry. Retry uses same operation ID.','error');post.disabled=false;}
    finally{setBusy(false);cancel.disabled=false;}
   },'primary');
@@ -216,7 +216,23 @@ export function mountRecoveryApp(root,client){
  const rowsFor=async kind=>(await client.call('workflowRows',{kind})).rows;
  function chooseRows(f,label,name,rows,key,describe){
   const x=field(label,name,'select',{values:[['','Select a record'],...rows.map(r=>[r[key],describe(r)])]});f.append(x.l);
-  return {i:x.i,get:()=>{const r=rows.find(r=>r[key]===x.i.value);if(!r)throw Error('Select a current record');return r;}};
+  let current=rows;
+  return {i:x.i,get:()=>{const r=!x.i.disabled&&current.find(r=>r[key]===x.i.value);if(!r)throw Error('Select a current record');return r;},replace:(next,selected='')=>{
+   current=next;x.i.replaceChildren(new Option(next.length?'Select a record':'No eligible records',''),...next.map(r=>new Option(describe(r),r[key])));
+   x.i.value=next.some(r=>r[key]===selected)?selected:'';x.i.disabled=false;x.i.dispatchEvent(new Event('change'));
+  },invalidate:()=>{current=[];x.i.replaceChildren(new Option('Refreshing records…',''));x.i.disabled=true;x.i.dispatchEvent(new Event('change'));}};
+ }
+ // Refresh from server after a confirmed save, never infer quantities or revisions locally.
+ function refreshSelection(form,sel,fetchRows,{preserve=()=>'',after=()=>{}}={}){
+  const st=feedback(form);let loading=false,wanted='';
+  const retry=button('Refresh records',()=>{if(!busy&&!reviewPending)void reload(wanted);});retry.hidden=true;form.append(retry);
+  async function reload(selected){
+   if(loading)return;loading=true;wanted=selected;retry.hidden=true;sel.invalidate();message(st,'Refreshing current records…');
+   try{const rows=await fetchRows();if(!form.isConnected)return;sel.replace(rows,selected);after();message(st,rows.length?'Current records refreshed.':'No eligible records remaining.');}
+   catch{if(form.isConnected){message(st,'Saved entry is not repeated. Could not refresh records. Click Refresh records.','error');retry.hidden=false;}}
+   finally{loading=false;}
+  }
+  form.addEventListener('saved',e=>{void reload(preserve(e.detail));});
  }
  const statusResult=(result)=>Object.fromEntries(Object.entries(result).filter(([k])=>k!=='replayed'));
  function technicians(){
@@ -238,7 +254,7 @@ export function mountRecoveryApp(root,client){
     const sel=chooseRows(f,'Outstanding issue','lineId',rows,'lineId',r=>r.slipId+' · '+r.technicianId+' · '+r.sku+' · Qty '+r.quantity);
     const i=formBuilder(f,[['Disposition','disposition','select',{values:['Good / Unused','Used / Consumed']}],qtyField,dateField('Return date','returnDate'),noteField]);
     review(f,'technicianReturn',()=>{const r=sel.get(),v=values(i),quantity=num(v.quantity,'Quantity',1);if(quantity>r.quantity)throw Error('Exceeds outstanding quantity');return {...v,quantity,sku:r.sku,technicianId:r.technicianId,slipId:r.slipId};},f);
-    f.addEventListener('saved',()=>{sel.i.replaceChildren(new Option('Refresh this tab after posting',''));sel.i.disabled=true;});
+    refreshSelection(f,sel,()=>rowsFor('outstanding'));
    }],
    ['Outstanding stock',async body=>{const rows=await rowsFor('outstanding');const p=panel('Technician custody');p.append(table(rows,[['technicianId','Technician'],['slipId','Issue slip'],['sku','Part code'],['quantity','Outstanding'],['issueDate','Issue date']]));body.append(p);}]
   ]);
@@ -278,16 +294,16 @@ export function mountRecoveryApp(root,client){
     const sel=chooseRows(f,'Consumed return','consumptionId',rows,'returnId',r=>r.returnId+' · '+r.technicianId+' · '+r.sku+' · Qty '+r.quantity);
     const l=lookup(f,{oldPart:true}),i=formBuilder(f,[qtyField,dateField('Arrival date','arrivalDate'),textField('Warranty type','warrantyType'),textField('Condition','condition'),textField('Receipt reference','reference'),optionalText('Expected claim (₹)','expectedClaim'),noteField]);
     review(f,'defectiveIntake',()=>{const r=sel.get(),{expectedClaim,...v}=values(i),quantity=num(v.quantity,'Quantity',1);if(quantity>r.quantity)throw Error('Exceeds consumed quantity');return {...v,quantity,consumptionId:r.returnId,technicianId:r.technicianId,source:'customer-replaced-old-part',oldSku:l.require().part.sku,expectedClaimPaise:rupeesToPaise(expectedClaim,{optional:true})};},f);
-    f.addEventListener('saved',()=>{l.reset();sel.i.replaceChildren(new Option('Refresh this tab after posting',''));sel.i.disabled=true;});
+    f.addEventListener('saved',l.reset);refreshSelection(f,sel,()=>rowsFor('consumption'));
    }],
    ['Update claim / CN',async body=>{
     const rows=await rowsFor('claims'),f=workflowForm(body,'Claim status update','Current revision and permitted next status are loaded from the selected claim.');
     const sel=chooseRows(f,'Claim','claimId',rows.filter(r=>nextClaimStatuses(r.status).length),'claimId',r=>r.claimId+' · '+r.oldSku+' · '+r.status);
     const next=field('Next status','to','select',{values:[['','Select claim first']]}),i=formBuilder(f,[dateField('Status date','eventDate'),noteField]),dynamic=$('div');f.append(next.l,dynamic);let evidence={};
     function draw(){dynamic.replaceChildren();evidence=formBuilder(dynamic,claimEvidence[next.i.value]??[]);}
-    sel.i.addEventListener('change',()=>{const r=rows.find(r=>r.claimId===sel.i.value);next.i.replaceChildren(new Option('Select next status',''),...nextClaimStatuses(r?.status).map(x=>new Option(x,x)));draw();});next.i.addEventListener('change',draw);
+    sel.i.addEventListener('change',()=>{let r;try{r=sel.get();}catch{}next.i.replaceChildren(new Option('Select next status',''),...nextClaimStatuses(r?.status).map(x=>new Option(x,x)));draw();});next.i.addEventListener('change',draw);
     review(f,'defectiveStatus',()=>{const r=sel.get(),to=next.i.value;if(!nextClaimStatuses(r.status).includes(to))throw Error('Invalid next status');const details=values(evidence);if(to==='Credit Note Received')details.receivedCreditPaise=rupeesToPaise(details.receivedCreditPaise);return {...values(i),claimId:r.claimId,expectedRevision:r.revision,to,details};},f);
-    f.addEventListener('saved',()=>{sel.i.replaceChildren(new Option('Refresh this tab after posting',''));next.i.replaceChildren(new Option('Refresh claim',''));dynamic.replaceChildren();});
+    refreshSelection(f,sel,async()=> (await rowsFor('claims')).filter(r=>nextClaimStatuses(r.status).length),{preserve:e=>e.payload.claimId});
    }],
    ['Claim register',async body=>{
     const rows=await rowsFor('claims'),p=panel('Defective & credit note register');body.append(p);
@@ -332,19 +348,21 @@ export function mountRecoveryApp(root,client){
     const r=await client.call('assetReport',{}),f=workflowForm(body,'Receive additional units','Same asset code and current registered rate; new valuation needs a distinct code.');
     const sel=chooseRows(f,'Asset','code',r.assetRows.filter(a=>a.serial===null),'code',a=>a.code+' · '+a.name);
     const i=formBuilder(f,[qtyField,dateField('Receipt date','eventDate'),condition,textField('Reference','reference'),noteField]);
-    review(f,'assetReceive',()=>{const a=sel.get(),v=values(i);return {...v,code:a.code,quantity:num(v.quantity,'Quantity',1),unitValuePaise:a.unitValuePaise};},f);f.addEventListener('saved',()=>sel.i.replaceChildren(new Option('Refresh tab','')));
+    review(f,'assetReceive',()=>{const a=sel.get(),v=values(i);return {...v,code:a.code,quantity:num(v.quantity,'Quantity',1),unitValuePaise:a.unitValuePaise};},f);refreshSelection(f,sel,async()=> (await client.call('assetReport',{})).assetRows.filter(a=>a.serial===null));
    }],
    ['Issue asset',async body=>{
     const r=await client.call('assetReport',{}),techs=await rowsFor('technicians'),f=workflowForm(body,'Issue tool / uniform');
     const sel=chooseRows(f,'Asset','code',r.assetRows.filter(a=>a.availableQty>0),'code',a=>a.code+' · '+a.name+' · Available '+a.availableQty);
     const tech=chooseRows(f,'Technician','technicianId',techs,'id',r=>r.name+' · '+r.id),i=formBuilder(f,[qtyField,dateField('Issue date','issueDate'),condition,textField('Reference','reference'),noteField]);
-    review(f,'assetIssue',()=>{const a=sel.get(),v=values(i),quantity=num(v.quantity,'Quantity',1);if(quantity>a.availableQty)throw Error('Exceeds available asset quantity');return {...v,code:a.code,technicianId:tech.get().id,quantity};},f);f.addEventListener('saved',()=>sel.i.replaceChildren(new Option('Refresh tab','')));
+    review(f,'assetIssue',()=>{const a=sel.get(),v=values(i),quantity=num(v.quantity,'Quantity',1);if(quantity>a.availableQty)throw Error('Exceeds available asset quantity');return {...v,code:a.code,technicianId:tech.get().id,quantity};},f);refreshSelection(f,sel,async()=> (await client.call('assetReport',{})).assetRows.filter(a=>a.availableQty>0));
    }],
    ['Return / damage / loss',async body=>{
     const r=await client.call('assetReport',{}),f=workflowForm(body,'Return company asset','Damage and loss require remarks; neither increases usable stock.');
     const sel=chooseRows(f,'Assignment','assignmentId',r.pending,'assignmentId',a=>a.assignmentId+' · '+a.technicianId+' · '+a.code+' · Qty '+a.quantity);
-    const i=formBuilder(f,[qtyField,['Disposition','disposition','select',{values:[['returned','Good returned'],['damaged','Damaged'],['lost','Lost']]}],dateField('Return date','eventDate'),textField('Condition','condition'),textField('Reference','reference'),noteField]);
-    review(f,'assetReturn',()=>{const a=sel.get(),v=values(i),quantity=num(v.quantity,'Quantity',1);if(quantity>a.quantity)throw Error('Exceeds outstanding asset quantity');if(v.disposition!=='returned'&&!v.remarks)throw Error('Reason required for damage/loss');return {...v,assignmentId:a.assignmentId,technicianId:a.technicianId,quantity};},f);f.addEventListener('saved',()=>sel.i.replaceChildren(new Option('Refresh tab','')));
+    const i=formBuilder(f,[qtyField,['Disposition','disposition','select',{values:[['returned','Good returned'],['damaged','Damaged'],['lost','Lost']]}],dateField('Return date','eventDate'),condition,textField('Reference','reference'),noteField]);
+    function drawCondition(){const d=i.disposition.value,choices=d==='returned'?['Good','Serviceable','New']:[d==='damaged'?'Damaged':'Lost'];i.condition.replaceChildren(...choices.map(c=>new Option(c,c)));i.remarks.required=d!=='returned';}
+    i.disposition.addEventListener('change',drawCondition);drawCondition();f.addEventListener('saved',drawCondition);
+    review(f,'assetReturn',()=>{const a=sel.get(),v=values(i),quantity=num(v.quantity,'Quantity',1);if(quantity>a.quantity)throw Error('Exceeds outstanding asset quantity');if(v.disposition!=='returned'&&!v.remarks)throw Error('Reason required for damage/loss');return {...v,assignmentId:a.assignmentId,technicianId:a.technicianId,quantity};},f);refreshSelection(f,sel,async()=> (await client.call('assetReport',{})).pending);
    }],
    ['Asset & custody reports',async body=>{
     const p=panel('Asset register'),tech=field('Technician filter','technicianId','text',{required:false}),search=field('Search','search','text',{required:false}),out=$('div');p.append(tech.l,search.l);body.append(p);let applied=null,rev=0,loaded=null;
@@ -416,14 +434,14 @@ export function mountRecoveryApp(root,client){
   session.append(button('Load session audit',async()=>{sessionOut.replaceChildren();try{const r=await client.call('sessionAudit');sessionOut.append(table(r.rows,[['postedAt','Recorded UTC'],['authAt','Authentication UTC'],['event','Event'],['actor','Admin UID'],['auditId','Event ID']]));exportLoaded(sessionOut,'admin-session-audit',r.rows,sessionStatus);message(sessionStatus,r.rows.length+' recorded events');}catch(e){message(sessionStatus,e.message,'error');}},'primary'),sessionOut);
  }
  function ledger(){
-  title('Stock Ledger & Purchase History','Business-date view, not posting order. Values use posted historical rates; current description/brand/group are labelled separately.');
+  title('Stock Ledger & Purchase History','Newest business date first; within a date, earliest posting first (missing posting times last). Backdated entries can differ from posting order. Historical rates retained.');
   const p=panel('Search transactions'),f=$('div',undefined,'toolbar'),out=$('div'),status=feedback(p);main.append(p);p.append(f,out);
   const defs=[['Search code / reference','search','text',{required:false}],['Movement type','type','select',{required:false,values:[['','All movements'],...LEDGER_TYPES]}],['From','from','date',{required:false}],['To','to','date',{required:false}],['Brand','brand','text',{required:false}],['Product group','category','select',{required:false,values:[['','All groups'],...PRODUCT_GROUPS]}],['Technician ID','technicianId','text',{required:false}],['Supplier ID','supplierId','text',{required:false}]];
   const inputs={};for(const [label,name,type,opts] of defs){const x=field(label,name,type,opts);f.append(x.l);inputs[name]=x.i;}let rev=0,applied=null,loaded=[];
   const exp=button('Export ledger CSV',()=>{if(!applied||!loaded.length)return;download('SSE-'+(demo?'demo-':'dev-')+'ledger.csv',recoveryReportCSV(loaded));});const xls=button('Export ledger Excel',()=>{if(!applied||!loaded.length)return;try{excelDownload('SSE-'+(demo?'demo-':'dev-')+'ledger.xlsx',loaded);}catch(e){message(status,e.message,'error');}});exp.disabled=xls.disabled=true;
   async function refresh(){const seq=++rev;applied=null;exp.disabled=xls.disabled=true;out.replaceChildren();message(status,'Loading…');try{const filters=values(inputs),r=await client.call('ledgerReport',{filters});if(seq!==rev)return;loaded=r.rows;applied=filters;exp.disabled=xls.disabled=!loaded.length;
     message(status,loaded.length+' matching transactions. Export uses these exact loaded rows.');
-    out.replaceChildren(table(loaded,[['businessDate','Date'],['type','Movement'],['sku','Part Code'],['currentDescription','Current description'],['currentBrand','Current brand'],['currentGroup','Current group'],['reference','Reference'],['invoiceDate','Invoice date'],['supplierId','Supplier'],['technicianId','Technician'],['disposition','Disposition'],['quantity','Movement qty'],['storeIn','Store IN'],['storeOut','Store OUT'],['beforeQty','Before'],['afterQty','After'],['knownValuePaise','Historical known value',amountText],['unknownRateQty','Unknown-rate qty'],['reason','Reason'],['remarks','Remarks'],['actor','Admin'],['operationId','Operation ID']]));
+    out.replaceChildren(table(loaded,[['businessDate','Business date'],['postedAt','Posted UTC'],['type','Movement'],['sku','Part Code'],['currentDescription','Current description'],['currentBrand','Current brand'],['currentGroup','Current group'],['reference','Reference'],['invoiceDate','Invoice date'],['supplierId','Supplier'],['technicianId','Technician'],['disposition','Disposition'],['quantity','Movement qty'],['storeIn','Store IN'],['storeOut','Store OUT'],['beforeQty','Before'],['afterQty','After'],['knownValuePaise','Historical known value',amountText],['unknownRateQty','Unknown-rate qty'],['reason','Reason'],['remarks','Remarks'],['actor','Admin'],['operationId','Operation ID']]));
   }catch(e){if(seq===rev)message(status,e.message,'error');}}
   for(const i of Object.values(inputs))i.addEventListener('input',()=>{rev++;applied=null;loaded=[];exp.disabled=xls.disabled=true;out.replaceChildren();message(status,'Apply filters to refresh.');});
   f.append(button('Apply filters',refresh,'primary'),exp,xls);refresh();

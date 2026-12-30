@@ -1,6 +1,7 @@
-// Browser-safe report projection. Business date is not posting order.
+// Browser-safe report projection. Sort by business date, then actual posting timestamp.
 // Historical value comes only from posted receipt/allocations/opening/correction.
 import {partDocumentId} from './part-model.mjs';
+import {recoveryAuditTimestamp} from './recovery-audit-model.mjs';
 export const LEDGER_TYPES=Object.freeze(['opening','purchase','stockOut','technicianIssue','technicianReturn','stockAdjustment']);
 const fail=m=>{throw Error(m)};
 const count=(v,label)=>{if(!Number.isSafeInteger(v)||v<0)fail('Invalid '+label);return v;};
@@ -23,9 +24,9 @@ export function buildRecoveryLedger(s){
   else if(e.type==='technicianReturn'){const r=requireLink(returns.get(e.returnId));date=r.returnDate;ref=e.returnId;technicianId=r.technicianId;disposition=r.disposition;quantity=count(e.quantity,'return');valuation=historical(e.allocations);if(!['Good / Unused','Used / Consumed'].includes(disposition)||delta!==(disposition==='Good / Unused'?quantity:0))fail('Return delta mismatch');}
   else {date=e.countDate;ref=e.evidence;quantity=Math.abs(delta);if(!quantity||e.delta!==delta)fail('Adjustment delta mismatch');valuation=delta>0?historical([{quantity,fixedRatePaise:e.fixedRatePaise}]):historical(e.allocations);}
   if(valuation.quantity!==quantity)fail('Historical valuation quantity mismatch');
-  rows.push({ledgerId,businessDate:day(date),type:e.type,sku:e.sku,currentDescription:m.name,currentBrand:m.brand,currentGroup:m.category,quantity,storeIn:Math.max(delta,0),storeOut:Math.max(-delta,0),beforeQty:before,afterQty:after,knownValuePaise:valuation.knownValuePaise,unknownRateQty:valuation.unknownRateQty,reference:ref,invoiceDate,supplierId,technicianId,disposition,reason:e.reason??'',remarks:e.remarks??'',operationId:e.operationId,actor:e.actor});
+  rows.push({ledgerId,businessDate:day(date),postedAt:recoveryAuditTimestamp(e.createdAt),type:e.type,sku:e.sku,currentDescription:m.name,currentBrand:m.brand,currentGroup:m.category,quantity,storeIn:Math.max(delta,0),storeOut:Math.max(-delta,0),beforeQty:before,afterQty:after,knownValuePaise:valuation.knownValuePaise,unknownRateQty:valuation.unknownRateQty,reference:ref,invoiceDate,supplierId,technicianId,disposition,reason:e.reason??'',remarks:e.remarks??'',operationId:e.operationId,actor:e.actor});
  }
- return rows.sort((a,b)=>a.businessDate===b.businessDate?a.ledgerId.localeCompare(b.ledgerId):b.businessDate.localeCompare(a.businessDate));
+ return rows.sort((a,b)=>b.businessDate.localeCompare(a.businessDate)||(a.postedAt===null)-(b.postedAt===null)||(a.postedAt??'').localeCompare(b.postedAt??'')||a.ledgerId.localeCompare(b.ledgerId));
 }
 export function filterRecoveryLedger(rows,{search='',type='',from='',to='',brand='',category='',technicianId='',supplierId=''}={}){
  if(from)day(from);if(to)day(to);if(from&&to&&from>to)fail('Invalid date range');if(type&&!LEDGER_TYPES.includes(type))fail('Invalid movement type');

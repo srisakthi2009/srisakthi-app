@@ -302,6 +302,18 @@ export function createRecoveryHttpHandler(server){
    if(['Authentication required','Authentication failed','Development password admin required'].includes(message))return response(401,{ok:false,error:'Authentication required'});
    if(message==='Active admin required')return response(403,{ok:false,error:'Active admin required'});
    if(message==='Stores posting paused for backup')return response(409,{ok:false,error:message});
+   // Only known, static business validation messages may leave the server.
+   const safeMessages=new Map([
+    ['Usable asset condition required','Select a usable condition: New, Good or Serviceable.'],
+    ['Stale claim revision; refresh','Claim changed. Verify its current status and refresh records before a new review.'],
+    ['Stale master revision; refresh','Master changed. Refresh the master before a new review.'],
+    ['Insufficient available asset quantity','Insufficient available asset quantity. Verify the current register.'],
+    ['Return exceeds outstanding asset quantity','Return quantity exceeds outstanding quantity. Verify the current assignment.'],
+    ['Insufficient stock on issue date','Insufficient stock on the selected issue date. Verify available stock and date.'],
+    ['Invalid remarks','Enter valid remarks for this operation.'],
+    ['Backdated asset event','Asset event date is earlier than the previous event. Verify the date.'],
+   ]);
+   if(safeMessages.has(message))return response(400,{ok:false,error:safeMessages.get(message)});
    // Do not expose raw SDK/stack/credential error details.
    return response(400,{ok:false,error:'Stores action refused; review inputs, permissions or pending operations'});
   }

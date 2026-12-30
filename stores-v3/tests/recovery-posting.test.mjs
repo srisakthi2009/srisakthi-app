@@ -891,3 +891,36 @@ test('purchase history preserves original lines, single invoice tax, exact fixed
  const corrupt=structuredClone(f.read(p('receipts',posted.receiptId)));corrupt.totalFixedValuePaise='1';
  assert.throws(()=>buildPurchaseHistory([corrupt]),/total mismatch/);
 });
+
+test('usable asset conditions normalize casing; references and remarks retain entered case',async()=>{
+ const f=fake();const a=await registerRecoveryAsset(f.store,actor,asset('AS1','0001',{condition:' good ',reference:'my-ref'}));
+ assert.deepEqual(await registerRecoveryAsset(f.store,actor,asset('AS1','0001',{condition:'GOOD',reference:'my-ref'})),{...a,replayed:true});
+ const receive={operationId:'IN1',code:'0001',quantity:1,eventDate:'2026-12-02',unitValuePaise:20000,condition:'new',reference:'my-intake'};
+ await receiveRecoveryAssetUnits(f.store,actor,receive);
+ const i=await issueRecoveryAsset(f.store,actor,{...assetIssue(),condition:'serviceable'});
+ const r=await returnRecoveryAsset(f.store,actor,{...assetReturn(i.assignmentId),condition:'gOoD',reference:'my-return',remarks:'mixed Case'});
+ assert.equal(r.outstandingQty,1);assert.equal(r.availableQty,5);
+ assert.deepEqual(await returnRecoveryAsset(f.store,actor,{...assetReturn(i.assignmentId),condition:'Good',reference:'my-return',remarks:'mixed Case'}),{...r,replayed:true});
+ const event=f.entries().map(([,v])=>v).find(v=>v.type==='assetReturn'&&v.reference==='my-return');
+ assert.equal(event.condition,'Good');assert.equal(event.remarks,'mixed Case');
+ await assert.rejects(returnRecoveryAsset(f.store,actor,{...assetReturn(i.assignmentId,'AR2'),condition:'unknown'}),/Usable asset condition/);
+});
+test('ledger uses date then actual nanosecond posting order and missing timestamps last',async()=>{
+ const s=backupSnapshot(await backupFixture()),identity={masters:'partId',ledger:'ledgerId',receipts:'receiptId',openings:'partId',technicianIssues:'slipId',technicianReturns:'returnId'};
+ const snapshot={complete:true,...Object.fromEntries(Object.entries(identity).map(([kind,key])=>[kind,s.records[kind].map(({id,data})=>({...data,[key]:id}))]))};
+ const date='2026-12-20';
+ for(const o of snapshot.openings)o.countDate=date;
+ for(const r of snapshot.receipts)r.inwardDate=date;
+ for(const r of snapshot.technicianIssues)r.issueDate=date;
+ for(const r of snapshot.technicianReturns)r.returnDate=date;
+ for(const r of snapshot.ledger){if(r.type==='stockOut')r.issueDate=date;if(r.type==='stockAdjustment')r.countDate=date;}
+ const reversed=[...snapshot.ledger].reverse();
+ reversed.forEach((r,i)=>{r.createdAt=i===reversed.length-1?null:{$sseTimestamp:[1797768000,i+1]};});
+ assert.deepEqual(buildRecoveryLedger(snapshot).map(r=>r.ledgerId),reversed.map(r=>r.ledgerId));
+ assert.equal(buildRecoveryLedger(snapshot).at(-1).postedAt,null);
+});
+test('HTTP maps known validation errors without exposing unrelated errors',async()=>{
+ const req=()=>new Request('https://example.invalid/stores',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer admin'},body:JSON.stringify({action:'assetReturn',input:{}})});
+ const handler=createRecoveryHttpHandler({dispatch:async()=>{throw Error('Usable asset condition required')}});
+ const r=await handler(req());assert.equal(r.status,400);assert.equal((await r.json()).error,'Select a usable condition: New, Good or Serviceable.');
+});

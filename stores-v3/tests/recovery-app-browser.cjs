@@ -68,7 +68,7 @@ module.exports=async browser=>{
     const claimDl=p.waitForEvent('download');await p.getByRole('button',{name:'Export claim-timeline Excel'}).click();assert.equal((await claimDl).suggestedFilename(),'SSE-demo-claim-timeline.xlsx');
     await p.getByRole('button',{name:'Update claim / CN'}).click();await p.locator('[name=claimId]').selectOption('D1');await p.locator('[name=to]').selectOption('Ready for Dispatch');await p.locator('[name=boxNumber]').fill('DEMO-BOX');await p.getByRole('button',{name:'Review entry'}).click();assert.match(await p.locator('.review pre').innerText(),/"boxNumber": "DEMO-BOX"/);assert(await p.getByRole('button',{name:'Confirm & save'}).isDisabled());
     await p.locator('[data-module=adjustment]').click();await p.locator('[name=sku]').fill('0001');await p.getByRole('button',{name:'Find Part'}).click();await p.getByText(/Demo drain pump · Haier/).waitFor();await p.locator('[name=physicalQuantity]').fill('7');await p.locator('[name=evidence]').fill('DEMO-COUNT');await p.locator('[name=remarks]').fill('Demo difference');await p.getByRole('button',{name:'Review entry'}).click();assert.match(await p.locator('.review pre').innerText(),/"expectedQuantity": 8/);assert(await p.getByRole('button',{name:'Confirm & save'}).isDisabled());
-    await p.locator('[data-module=assets]').click();await p.getByRole('button',{name:'Return / damage / loss'}).click();await p.locator('[name=assignmentId]').selectOption('DEMO-ASSIGN');await p.locator('[name=disposition]').selectOption('damaged');await p.locator('[name=condition]').fill('Damaged');await p.locator('[name=reference]').fill('DEMO-ASSET');await p.locator('[name=remarks]').fill('Demo damage');await p.getByRole('button',{name:'Review entry'}).click();assert.match(await p.locator('.review pre').innerText(),/"disposition": "damaged"/);assert(await p.getByRole('button',{name:'Confirm & save'}).isDisabled());
+    await p.locator('[data-module=assets]').click();await p.getByRole('button',{name:'Return / damage / loss'}).click();await p.locator('[name=assignmentId]').selectOption('DEMO-ASSIGN');await p.locator('[name=disposition]').selectOption('damaged');assert.equal(await p.locator('[name=condition]').inputValue(),'Damaged');assert.equal(await p.locator('[name=remarks]').getAttribute('required'),'');await p.locator('[name=reference]').fill('DEMO-ASSET');await p.locator('[name=remarks]').fill('Demo damage');await p.getByRole('button',{name:'Review entry'}).click();assert.match(await p.locator('.review pre').innerText(),/"disposition": "damaged"/);assert(await p.getByRole('button',{name:'Confirm & save'}).isDisabled());
     await p.locator('[data-module=backup]').click();await p.getByText('Writes available.',{exact:true}).waitFor();assert(await p.getByRole('button',{name:'Pause development writes'}).isDisabled());assert(await p.getByRole('button',{name:'Resume development writes'}).isDisabled());assert(await p.getByRole('button',{name:'Record daily verification'}).isDisabled());
     await p.locator('[data-module=masterMaintenance]').click();await p.locator('[name=masterKey]').selectOption('0001');await p.getByRole('button',{name:'Edit selected master'}).click();assert(await p.locator('[name=sku]').evaluate(e=>e.readOnly));await p.locator('[name=rate]').fill('250.75');await p.locator('[name=reason]').fill('DEMO rate correction');await p.getByRole('button',{name:'Review entry'}).click();assert.match(await p.locator('.review pre').innerText(),/"fixedRatePaise": 25075/);assert(await p.getByRole('button',{name:'Confirm & save'}).isDisabled());
     await p.locator('[data-module=ledger]').click();await p.getByText(/1 matching transactions/).waitFor();await p.locator('[name=search]').fill('0001');await p.getByRole('button',{name:'Apply filters'}).click();await p.getByText(/1 matching transactions/).waitFor();const ledgerDl=p.waitForEvent('download');await p.getByRole('button',{name:'Export ledger CSV'}).click();assert.equal((await ledgerDl).suggestedFilename(),'SSE-demo-ledger.csv');
@@ -82,15 +82,30 @@ module.exports=async browser=>{
    await p.goto(origin+'/recovery-app-dev.html');
    await p.evaluate(async()=>{
     const {mountRecoveryApp}=await import('/src/ui/recovery-app.mjs'),{createDemoClient}=await import('/src/ui/recovery-client.mjs');
-    const demo=createDemoClient();window.mockCalls=[];
+    const demo=createDemoClient();window.mockCalls=[];window.claimCalls=[];let claim={claimId:'MOCK-CLAIM',oldSku:'0001',status:'SR Number Updated',revision:3};
     mountRecoveryApp(document.querySelector('#app'),{mode:'development',async call(action,input){if(action==='importTemplate')return {csv:'sku,brand,name,category,location,minStock,maxStock,reorderLevel,fixedRatePaise\r\n'};
      if(action==='importPreview'){window.importSource=structuredClone(input.source);return {ok:true,rowCount:1,errors:[],commands:[{rows:[2],command:{sku:input.source[1][0]}}],digest:'mock-digest'};}
      if(action==='importExecute'){window.importExecution=structuredClone(input);return {status:'completed',completed:[{}],failed:null,pending:[]};}
+     if(action==='workflowRows'&&input.kind==='claims')return {rows:[{...claim}]};
+     if(action==='defectiveStatus'){window.claimCalls.push(structuredClone(input));claim={...claim,status:input.to,revision:claim.revision+1};return {claimId:claim.claimId,status:claim.status,revision:claim.revision};}
      if(action==='stockOut'){window.mockCalls.push(structuredClone(input));if(window.mockCalls.length===1)throw Error('Mock network failure');return {replayed:true};}return demo.call(action,input);}});
    });
    await p.locator('[data-module=stockOut]').click();await p.locator('[name=sku]').fill('0001');await p.getByRole('button',{name:'Find Part'}).click();await p.getByText(/Demo drain pump · Haier/).waitFor();
    await p.locator('[name=reference]').fill('TEST-REF');await p.getByRole('button',{name:'Review entry'}).click();await p.getByRole('button',{name:'Confirm & save'}).click();
    await p.getByText(/Outcome may be uncertain/).waitFor();await p.getByRole('button',{name:'Confirm & save'}).click();await p.getByText(/Existing operation confirmed/).waitFor();
+   await p.locator('[data-module=defective]').click();await p.getByRole('button',{name:'Update claim / CN'}).click();
+   await p.locator('[name=claimId]').selectOption('MOCK-CLAIM');
+   await p.locator('[name=to]').selectOption('DPR Created');
+   await p.locator('[name=dprNumber]').fill('DEV-DPR-MOCK');
+   await p.locator('[name=dprDate]').fill('2026-12-29');
+   await p.getByRole('button',{name:'Review entry'}).click();await p.getByRole('button',{name:'Confirm & save'}).click();
+   await p.getByText('Current records refreshed.',{exact:true}).waitFor();
+   assert.equal(await p.locator('[name=claimId]').inputValue(),'MOCK-CLAIM');
+   assert.notEqual(await p.locator('[name=eventDate]').inputValue(),'');
+   await p.locator('[name=to]').selectOption('Pending Packing');await p.getByRole('button',{name:'Review entry'}).click();
+   await p.getByRole('button',{name:'Confirm & save'}).click();await p.getByText('Current records refreshed.',{exact:true}).waitFor();
+   assert.deepEqual((await p.evaluate(()=>window.claimCalls)).map(c=>[c.expectedRevision,c.to]),[[3,'DPR Created'],[4,'Pending Packing']]);
+   console.log('PASS claim refresh keeps selection, reloads revision, advances next status');
    await p.locator('[data-module=import]').click();
    const td=p.waitForEvent('download');await p.getByRole('button',{name:'Download Excel template'}).click();assert.equal((await td).suggestedFilename(),'SSE-masters-template.xlsx');
    const buffer=await p.evaluate(async()=>Array.from((await import('/src/services/recovery-xlsx.mjs')).writeRecoveryXlsx([['sku','brand','name','category','location','minStock','maxStock','reorderLevel','fixedRatePaise'],['000123','Haier','Cover','TV','A1',1,3,1,2500]])));

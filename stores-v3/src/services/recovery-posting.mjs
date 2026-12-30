@@ -458,7 +458,7 @@ export async function postRecoveryAdjustment(store,actor,input){
 
 const assetKey=code=>'AS_'+key(normalizeSku(code));
 const assetCount=(v,label)=>safeInt(v,label,0,1000000000);
-const usableCondition=v=>{if(!['New','Good','Serviceable'].includes(v))fail('Usable asset condition required');return v;};
+const usableCondition=v=>{const normalized=typeof v==='string'?['New','Good','Serviceable'].find(c=>c.toLowerCase()===v.trim().toLowerCase()):undefined;if(!normalized)fail('Usable asset condition required');return normalized;};
 function assetBalance(a,assetId){
  if(!a||a.assetId!==assetId||assetKey(a.code)!==assetId)fail('Asset identity mismatch');
  for(const f of ['quantity','availableQty','assignedQty','damagedQty','lostQty'])assetCount(a[f],f);

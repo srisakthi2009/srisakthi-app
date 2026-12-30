@@ -51,7 +51,7 @@ export function createDemoClient(){
   if(action==='masterAudit')return {rows:[]};
   if(action==='purchaseHistory')return buildPurchaseHistory([{receiptId:'DEMO-RECEIPT',supplierId:'DEMO-S1',invoiceNo:'DEMO-INVOICE',invoiceDate:'2026-12-20',inwardDate:'2026-12-20',orderType:'Normal',taxPaise:null,remarks:'Synthetic sample',operationId:'DEMO-OP1',actor:'demo',totalFixedValuePaise:'48000',lines:[{sku:'0001',name:'Demo drain pump',brand:'Haier',category:'Washing Machine',quantity:2,fixedRatePaise:24000,lineValuePaise:'48000'}]}],input.filters);
   if(action==='ledgerReport'){
-   const rows=filterRecoveryLedger([{ledgerId:'DEMO-L1',businessDate:'2026-12-20',type:'purchase',sku:'0001',currentDescription:'Demo drain pump',currentBrand:'Haier',currentGroup:'Washing Machine',quantity:2,storeIn:2,storeOut:0,beforeQty:6,afterQty:8,knownValuePaise:'52000',unknownRateQty:0,reference:'DEMO-INVOICE',invoiceDate:'2026-12-20',supplierId:'DEMO-S1',technicianId:'',disposition:'',reason:'',remarks:'',operationId:'DEMO-OP1',actor:'demo'}],input.filters);
+   const rows=filterRecoveryLedger([{ledgerId:'DEMO-L1',businessDate:'2026-12-20',postedAt:null,type:'purchase',sku:'0001',currentDescription:'Demo drain pump',currentBrand:'Haier',currentGroup:'Washing Machine',quantity:2,storeIn:2,storeOut:0,beforeQty:6,afterQty:8,knownValuePaise:'52000',unknownRateQty:0,reference:'DEMO-INVOICE',invoiceDate:'2026-12-20',supplierId:'DEMO-S1',technicianId:'',disposition:'',reason:'',remarks:'',operationId:'DEMO-OP1',actor:'demo'}],input.filters);
    return input.csv?{csv:recoveryReportCSV(rows)}:{rows:structuredClone(rows)};
   }
   if(action==='masterLookup'){

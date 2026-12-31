@@ -10,3 +10,4 @@
 !src/ui/*.mjs
 !src/ui/*.css
 !Dockerfile.recovery-dev
+!package-lock.json

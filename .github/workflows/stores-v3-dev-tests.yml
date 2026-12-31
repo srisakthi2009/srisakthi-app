@@ -23,13 +23,17 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24.12.0'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
       - name: Install pinned test dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Runtime dependency vulnerability audit
+        run: npm audit --omit=dev
+      - name: Validate recovery regression suite
+        run: node --test tests/recovery-posting.test.mjs tests/recovery-stock-model.test.mjs tests/recovery-report-model.test.mjs tests/recovery-xlsx.test.mjs tests/recovery-restore.test.mjs tests/recovery-host.test.mjs
       - name: Validate Part Master
         run: npm run test:part
       - name: Validate stock quantity and posting model
@@ -91,7 +95,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24.12.0'
       - name: Verify reproducible integrated HTML
         run: |
           node build-hub.mjs

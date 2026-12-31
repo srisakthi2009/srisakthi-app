@@ -8,8 +8,8 @@ try{
  const res=await fetch('/api/stores-recovery/config',{cache:'no-store',credentials:'omit'});if(!res.ok)throw Error('Config unavailable');
  const {authEmulator,hostedOrigin,...config}=await res.json(),emulatorOnly=config.projectId==='demo-stores-v3';
  if((hosted?(hostedOrigin!==location.origin||emulatorOnly):hostedOrigin!==undefined)||config.projectId!==(emulatorOnly?'demo-stores-v3':'srisakthi-stores-dev')||config.authDomain!==config.projectId+'.firebaseapp.com'||(emulatorOnly?authEmulator!=='http://127.0.0.1:9099':authEmulator!==undefined))throw Error('Development configuration required');
- const {initializeApp}=await import('https://www.gstatic.com/firebasejs/12.17.1/firebase-app.js');
- const {initializeAuth,inMemoryPersistence,connectAuthEmulator,signInWithEmailAndPassword,signOut}=await import('https://www.gstatic.com/firebasejs/12.17.1/firebase-auth.js');
+ const {initializeApp}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js');
+ const {initializeAuth,inMemoryPersistence,connectAuthEmulator,signInWithEmailAndPassword,signOut}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js');
  const app=initializeApp(config,'stores-recovery-local-browser'),auth=initializeAuth(app,{persistence:inMemoryPersistence});
  if(emulatorOnly)connectAuthEmulator(auth,authEmulator,{disableWarnings:true});
  mountRecoverySession(root,{auth,signIn:signInWithEmailAndPassword,signOut,projectId:config.projectId,emulatorOnly});

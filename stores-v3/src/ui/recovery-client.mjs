@@ -10,11 +10,11 @@ import {DEMO_SNAPSHOT} from '../services/recovery-report-demo.mjs';
 import {normalizeSku} from '../services/part-model.mjs';
 import {resolvePurchaseLine,validateRecoveryPart} from '../services/recovery-stock-model.mjs';
 const fail=m=>{throw Error(m)};
-export function createRecoveryClient({tokenProvider,projectId,emulatorOnly=false,onUnauthorized=()=>{},fetchImpl=globalThis.fetch}){
- if(projectId!==(emulatorOnly===true?'demo-stores-v3':'srisakthi-stores-dev')||typeof tokenProvider!=='function'||typeof fetchImpl!=='function')fail('Development session required');
+export function createRecoveryClient({tokenProvider,projectId,emulatorOnly=false,hosted=false,onUnauthorized=()=>{},fetchImpl=globalThis.fetch}){
+ if(projectId!==(emulatorOnly===true?'demo-stores-v3':'srisakthi-stores-dev')||(hosted&&emulatorOnly)||typeof tokenProvider!=='function'||typeof fetchImpl!=='function')fail('Development session required');
  return Object.freeze({mode:'development',emulatorOnly,async call(action,input={}){
   const token=await tokenProvider();if(typeof token!=='string'||!token||token.length>16384)fail('Sign in to the development app');
-  const res=await fetchImpl('/api/stores-recovery',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({action,input})});
+  const res=await fetchImpl('/api/stores-recovery',{method:'POST',credentials:hosted?'same-origin':'omit',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json',[hosted?'X-Stores-Firebase-Authorization':'Authorization']:'Bearer '+token},body:JSON.stringify({action,input})});
   let body;try{body=await res.json()}catch{fail('Server response unavailable. Check the operation before trying again.');}
   if(res.status===401||res.status===403){await onUnauthorized();fail('Admin session ended. Sign in again.');}
   if(!res.ok||body?.ok!==true)fail(typeof body?.error==='string'?body.error:'Stores request failed');

@@ -66,10 +66,32 @@ test('hosted boundary rejects wrong host, TLS proxy, origin, cross-site, anonymo
   const page=await send('/');assert.equal(page.status,200);assert.match(page.headers['strict-transport-security'],/max-age=/);
   assert.equal(JSON.parse((await send('/api/stores-recovery/config')).data).hostedOrigin,cloudOrigin);
   for(const headers of [{Host:'localhost'},{'X-Forwarded-Proto':'http'},{Origin:'https://evil.example'},{'Sec-Fetch-Site':'cross-site'}])assert.equal((await send('/',headers)).status,403);
+  const navigation={'Sec-Fetch-Site':'cross-site','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'};
+  assert.equal((await send('/',navigation)).status,200);
+  assert.equal((await send('/?bad=1',navigation)).status,403);
+  assert.equal((await send('/api/stores-recovery/config',navigation)).status,403);
+  assert.equal((await send('/api/stores-recovery',{...navigation,Origin:cloudOrigin,'X-Stores-Firebase-Authorization':'Bearer admin-test'},'POST')).status,403);
   assert.equal((await send('/src/server/recovery-local-start.mjs')).status,404);
   assert.equal((await send('/api/stores-recovery',{},'POST')).status,403);
   assert.equal((await send('/api/stores-recovery',{Origin:cloudOrigin},'POST')).status,401);
   assert.equal((await send('/api/stores-recovery',{Origin:cloudOrigin,Authorization:'Bearer nonadmin'},'POST')).status,403);
   const ok=await send('/api/stores-recovery',{Origin:cloudOrigin,Authorization:'Bearer admin-test'},'POST');assert.equal(ok.status,200);assert.equal(JSON.parse(ok.data).result.role,'admin');
+  const hosted=token=>send('/api/stores-recovery',{Origin:cloudOrigin,Authorization:'Bearer iap-token','X-Stores-Firebase-Authorization':'Bearer '+token},'POST');
+  assert.equal((await hosted('admin-test')).status,200);
+  assert.equal((await hosted('nonadmin')).status,403);
+  assert.equal((await hosted('invalid')).status,401);
+  assert.equal((await send('/api/stores-recovery',{Origin:cloudOrigin,Cookie:'iap-session=example'},'POST')).status,401);
  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
+test('hosted browser client preserves the IAP session while separating Firebase authorization',async()=>{
+ const calls=[];
+ const c=createRecoveryClient({projectId:'srisakthi-stores-dev',hosted:true,tokenProvider:()=> 'firebase-token',fetchImpl:async(...args)=>{calls.push(args);return new Response(JSON.stringify({ok:true,result:{role:'admin'}}));}});
+ assert.deepEqual(await c.call('sessionCheck'),{role:'admin'});
+ const [path,opts]=calls[0];
+ assert.equal(path,'/api/stores-recovery');
+ assert.equal(opts.credentials,'same-origin');assert.equal(opts.redirect,'error');
+ assert.equal(opts.headers['X-Stores-Firebase-Authorization'],'Bearer firebase-token');
+ assert.equal(opts.headers.Authorization,undefined);
+ assert.throws(()=>createRecoveryClient({projectId:'demo-stores-v3',emulatorOnly:true,hosted:true,tokenProvider:()=> 'x'}));
 });

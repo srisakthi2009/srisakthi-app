@@ -27,12 +27,23 @@ export function createRecoveryLocalHttp({config,server,port=8787}){
  const send=(res,status,body,type='text/plain; charset=utf-8')=>{res.writeHead(status,{...headers,'Content-Type':type});res.end(body);};
  return createServer(async(req,res)=>{
   try{
-   if(req.headers.host!==host||(cloud&&req.headers['x-forwarded-proto']!=='https')||req.headers.origin&&req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site')return send(res,403,'Approved origin required');
+   // Permit only a top-level return to the static sign-in page after IAP OAuth.
+   // All API calls still require the exact origin and a Firebase admin token.
+   const iapNavigation=cloud&&req.method==='GET'&&req.url==='/'&&req.headers['sec-fetch-mode']==='navigate'&&req.headers['sec-fetch-dest']==='document';
+   if(req.headers.host!==host||(cloud&&req.headers['x-forwarded-proto']!=='https')||req.headers.origin&&req.headers.origin!==origin||(req.headers['sec-fetch-site']==='cross-site'&&!iapNavigation))return send(res,403,'Approved origin required');
    const url=new URL(req.url,origin);
    if(url.origin!==origin||url.search||url.hash)return send(res,404,'Not found');
    if(url.pathname==='/api/stores-recovery'){
     if(req.method!=='POST'||req.headers.origin!==origin)return send(res,403,'Same-origin POST required');
-    const request=new Request(origin+url.pathname,{method:'POST',headers:req.headers,body:Readable.toWeb(req),duplex:'half'});
+    // IAP authenticates the browser cookie; the app independently verifies its
+    // Firebase token. Never substitute an IAP identity for the Firebase identity.
+    const apiHeaders=new Headers(req.headers);
+    if(cloud&&apiHeaders.has('x-stores-firebase-authorization')){
+     apiHeaders.set('authorization',apiHeaders.get('x-stores-firebase-authorization'));
+     apiHeaders.delete('x-stores-firebase-authorization');
+    }
+    apiHeaders.delete('cookie');
+    const request=new Request(origin+url.pathname,{method:'POST',headers:apiHeaders,body:Readable.toWeb(req),duplex:'half'});
     const response=await api(request);
     res.writeHead(response.status,{...Object.fromEntries(response.headers),...headers});return res.end(Buffer.from(await response.arrayBuffer()));
    }

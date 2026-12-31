@@ -2,7 +2,7 @@ import {mountRecoveryApp} from './recovery-app.mjs';
 import {createRecoveryClient} from './recovery-client.mjs';
 // Injectable adapter for synthetic browser tests. Production credentials,
 // localStorage, Firestore client writes and cookie sessions are never used.
-export function mountRecoverySession(root,{auth,signIn,signOut,projectId,emulatorOnly=false,fetchImpl=globalThis.fetch,mountApp=mountRecoveryApp}){
+export function mountRecoverySession(root,{auth,signIn,signOut,projectId,emulatorOnly=false,hosted=false,fetchImpl=globalThis.fetch,mountApp=mountRecoveryApp}){
  if(projectId!==(emulatorOnly?'demo-stores-v3':'srisakthi-stores-dev')||typeof signIn!=='function'||typeof signOut!=='function')throw Error('Development session required');
  let generation=0,active=null,ending=false;
  const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e};
@@ -18,7 +18,7 @@ export function mountRecoverySession(root,{auth,signIn,signOut,projectId,emulato
     if(n!==generation)return;
     const user=result?.user;if(!user||typeof user.getIdToken!=='function'||!user.uid)throw Error('Invalid login');
     active=user;
-    const client=createRecoveryClient({projectId,emulatorOnly,fetchImpl,tokenProvider:()=>{if(active!==user||n!==generation)throw Error('Session ended');return user.getIdToken();},onUnauthorized:()=>end('Access denied or session ended. Sign in again.')});
+    const client=createRecoveryClient({projectId,emulatorOnly,hosted,fetchImpl,tokenProvider:()=>{if(active!==user||n!==generation)throw Error('Session ended');return user.getIdToken();},onUnauthorized:()=>end('Access denied or session ended. Sign in again.')});
     const session=await client.call('sessionStart');if(n!==generation)return;
     if(session.uid!==user.uid||session.projectId!==projectId||session.role!=='admin')throw Error('Admin authorization required');
     root.className='';root.replaceChildren();
